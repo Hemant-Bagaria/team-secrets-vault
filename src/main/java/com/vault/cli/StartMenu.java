@@ -36,7 +36,7 @@ public class StartMenu {
     }
 
     private String readConfirmedMasterPassword() {
-        String masterPassword = io.readSecret("Choose a master password");
+        String masterPassword = io.readSecret("Choose a master password (10+ characters, with a letter and a digit)");
         String repeated = io.readSecret("Repeat master password");
         if (!masterPassword.equals(repeated)) {
             throw new VaultException("The passwords do not match.");
