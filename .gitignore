@@ -1,4 +1,23 @@
+# Build output
 out/
 target/
+*.class
+
+# IDEs
 .idea/
 *.iml
+.vscode/
+.classpath
+.project
+.settings/
+
+# Operating system files
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# Local settings and credentials (never commit these)
+db.properties
+.env
