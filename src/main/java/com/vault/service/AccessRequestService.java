@@ -1,0 +1,14 @@
+package com.vault.service;
+
+import com.vault.model.PendingRequestView;
+import java.util.List;
+
+public interface AccessRequestService {
+    void requestAccess(long userId, long secretId, String reason);
+
+    List<PendingRequestView> pendingForOwner(long ownerId);
+
+    void approve(long ownerId, long requestId);
+
+    void reject(long ownerId, long requestId);
+}
