@@ -1,0 +1,3 @@
+db.url=jdbc:mysql://localhost:3306/team_vault
+db.user=root
+db.password=change-me
