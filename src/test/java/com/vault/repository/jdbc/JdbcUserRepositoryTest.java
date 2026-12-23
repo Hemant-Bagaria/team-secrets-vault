@@ -1,4 +1,4 @@
-package com.vault.repository;
+package com.vault.repository.jdbc;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -13,10 +13,10 @@ import java.time.Instant;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
-class InMemoryUserRepositoryTest {
+class JdbcUserRepositoryTest {
     private static final StoredCredentials CREDENTIALS = new StoredCredentials("hash", "salt", "recovery");
 
-    private final InMemoryUserRepository users = new InMemoryUserRepository();
+    private final JdbcUserRepository users = new JdbcUserRepository(TestDatabase.createWithSchema());
 
     @Test
     void createGivesEachUserItsOwnId() {
@@ -32,7 +32,7 @@ class InMemoryUserRepositoryTest {
     }
 
     @Test
-    void findByUsernameReturnsTheCreatedUser() {
+    void findByUsernameReturnsTheStoredAccount() {
         UserAccount alice = users.create("alice", CREDENTIALS);
 
         assertEquals(Optional.of(alice), users.findByUsername("alice"));
@@ -51,9 +51,14 @@ class InMemoryUserRepositoryTest {
     }
 
     @Test
-    void saveLoginStateIsKept() {
+    void existsByUsernameIsFalseWhenNobodyIsRegistered() {
+        assertFalse(users.existsByUsername("alice"));
+    }
+
+    @Test
+    void saveLoginStateKeepsFailedAttemptsAndLockTime() {
         UserAccount alice = users.create("alice", CREDENTIALS);
-        LoginState locked = new LoginState(0, Optional.of(Instant.parse("2027-01-01T09:05:00Z")));
+        LoginState locked = new LoginState(3, Optional.of(Instant.parse("2027-01-01T09:05:00.123Z")));
 
         users.saveLoginState(alice.id(), locked);
 
@@ -61,12 +66,17 @@ class InMemoryUserRepositoryTest {
     }
 
     @Test
-    void saveLoginStateRejectsAnUnknownUser() {
-        assertThrows(IllegalArgumentException.class, () -> users.saveLoginState(99, LoginState.clear()));
+    void saveLoginStateCanClearAnEarlierLock() {
+        UserAccount alice = users.create("alice", CREDENTIALS);
+        users.saveLoginState(alice.id(), new LoginState(0, Optional.of(Instant.parse("2027-01-01T09:05:00Z"))));
+
+        users.saveLoginState(alice.id(), LoginState.clear());
+
+        assertTrue(users.findByUsername("alice").orElseThrow().loginState().isClear());
     }
 
     @Test
-    void existsByUsernameIsFalseWhenNobodyIsRegistered() {
-        assertFalse(users.existsByUsername("alice"));
+    void saveLoginStateRejectsAnUnknownUser() {
+        assertThrows(IllegalArgumentException.class, () -> users.saveLoginState(99, LoginState.clear()));
     }
 }
