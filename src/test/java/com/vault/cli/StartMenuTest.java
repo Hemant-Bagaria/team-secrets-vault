@@ -22,7 +22,7 @@ class StartMenuTest {
         assertTrue(output.contains("Account created. Your RECOVERY KEY is:"));
         assertTrue(output.contains("Welcome, Alice."));
         assertTrue(output.contains("=== Main menu (Alice) ==="));
-        assertTrue(output.contains("Secrets are not implemented yet."));
+        assertTrue(output.contains("Nothing to show."));
     }
 
     @Test

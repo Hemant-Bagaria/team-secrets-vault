@@ -4,6 +4,11 @@ import com.vault.repository.UserRepository;
 import com.vault.repository.jdbc.Database;
 import com.vault.repository.jdbc.DatabaseSettings;
 import com.vault.repository.jdbc.JdbcUserRepository;
+import com.vault.repository.jdbc.JdbcSecretRepository;
+import com.vault.repository.jdbc.JdbcAuditLogRepository;
+import com.vault.service.AuditService;
+import com.vault.service.audit.DefaultAuditService;
+import com.vault.service.secret.DefaultSecretService;
 import com.vault.service.AuthService;
 import com.vault.service.EncryptionService;
 import com.vault.service.KeyManagementService;
@@ -16,9 +21,7 @@ import com.vault.service.crypto.AesGcmEncryptionService;
 import com.vault.service.crypto.Pbkdf2KeyManagementService;
 import com.vault.service.crypto.Pbkdf2PasswordHasher;
 import com.vault.service.placeholder.UnimplementedAccessRequestService;
-import com.vault.service.placeholder.UnimplementedAuditService;
 import com.vault.service.placeholder.UnimplementedNotificationService;
-import com.vault.service.placeholder.UnimplementedSecretService;
 import com.vault.service.placeholder.UnimplementedSharingService;
 import com.vault.service.placeholder.UnimplementedTransferService;
 import java.nio.file.Path;
@@ -41,14 +44,15 @@ public final class AppConfig {
         EncryptionService encryption = new AesGcmEncryptionService();
         KeyManagementService keys = new Pbkdf2KeyManagementService();
         PasswordHasher passwordHasher = new Pbkdf2PasswordHasher();
+        AuditService audit = new DefaultAuditService(new JdbcAuditLogRepository(database));
         return new Services(
                 createAuthService(users, encryption, keys, passwordHasher),
-                new UnimplementedSecretService(),
+                new DefaultSecretService(new JdbcSecretRepository(database), encryption, audit),
                 new UnimplementedSharingService(),
                 new UnimplementedAccessRequestService(),
                 new UnimplementedTransferService(),
                 new UnimplementedNotificationService(),
-                new UnimplementedAuditService(),
+                audit,
                 encryption,
                 keys,
                 passwordHasher);

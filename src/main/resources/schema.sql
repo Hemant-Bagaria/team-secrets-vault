@@ -13,3 +13,35 @@ CREATE TABLE IF NOT EXISTS users (
     locked_until          DATETIME(3)  NULL COMMENT 'UTC wall-clock value written and read by JdbcUserRepository',
     created_at            TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE IF NOT EXISTS secrets (
+    id              BIGINT       AUTO_INCREMENT PRIMARY KEY,
+    name            VARCHAR(100) NOT NULL,
+    encrypted_value TEXT         NOT NULL,
+    owner_id        BIGINT       NOT NULL,
+    is_private      BOOLEAN      NOT NULL DEFAULT FALSE,
+    expires_at      DATE         NULL,
+    created_at      TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at      TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_secrets_owner_name (owner_id, name),
+    FOREIGN KEY (owner_id) REFERENCES users(id)
+);
+
+CREATE TABLE IF NOT EXISTS secret_keys (
+    secret_id     BIGINT       NOT NULL,
+    user_id       BIGINT       NOT NULL,
+    encrypted_key VARCHAR(255) NOT NULL,
+    PRIMARY KEY (secret_id, user_id),
+    FOREIGN KEY (secret_id) REFERENCES secrets(id) ON DELETE CASCADE,
+    FOREIGN KEY (user_id) REFERENCES users(id)
+);
+
+CREATE TABLE IF NOT EXISTS audit_logs (
+    id          BIGINT       AUTO_INCREMENT PRIMARY KEY,
+    user_id     BIGINT       NOT NULL,
+    secret_id   BIGINT       NULL,
+    secret_name VARCHAR(100) NULL,
+    action      VARCHAR(40)  NOT NULL,
+    timestamp   TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id)
+);

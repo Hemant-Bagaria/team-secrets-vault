@@ -24,7 +24,7 @@ public class MainMenu {
         this.io = io;
         this.services = services;
         this.session = session;
-        this.browser = new SecretBrowser(io, services, session.user());
+        this.browser = new SecretBrowser(io, services, session);
     }
 
     public void run() {
@@ -70,7 +70,7 @@ public class MainMenu {
         }
         Optional<LocalDate> expiresAt = io.readOptionalDate("Expiry date");
         boolean isPrivate = io.confirm("Private (owner only)?");
-        services.secrets().createSecret(session.user().id(), new NewSecret(name, value, expiresAt, isPrivate));
+        services.secrets().createSecret(session, new NewSecret(name, value, expiresAt, isPrivate));
         io.info("Secret '" + name + "' saved.");
     }
 

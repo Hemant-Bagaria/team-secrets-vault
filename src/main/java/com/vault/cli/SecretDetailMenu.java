@@ -2,19 +2,19 @@ package com.vault.cli;
 
 import com.vault.config.Services;
 import com.vault.model.SecretSummary;
-import com.vault.model.User;
+import com.vault.model.Session;
 
 public class SecretDetailMenu {
     private final ConsoleIO io;
     private final Services services;
-    private final User user;
+    private final Session session;
     private final SecretSummary secret;
     private final Menu menu;
 
-    public SecretDetailMenu(ConsoleIO io, Services services, User user, SecretSummary secret) {
+    public SecretDetailMenu(ConsoleIO io, Services services, Session session, SecretSummary secret) {
         this.io = io;
         this.services = services;
-        this.user = user;
+        this.session = session;
         this.secret = secret;
         this.menu = new Menu("Secret: " + secret.name() + " [" + secret.accessLevel() + "]", "Back");
     }
@@ -46,24 +46,24 @@ public class SecretDetailMenu {
     }
 
     private void reveal() {
-        io.showSecretTemporarily(() -> services.secrets().reveal(user.id(), secret.id()));
+        io.showSecretTemporarily(() -> services.secrets().reveal(session, secret.id()));
     }
 
     private void changeValue() {
         String newValue = io.readSecret("New value");
-        services.secrets().changeValue(user.id(), secret.id(), newValue);
+        services.secrets().changeValue(session, secret.id(), newValue);
         io.info("Secret updated.");
     }
 
     private void share() {
         String username = io.readLine("Share with (username)");
-        services.sharing().share(user.id(), secret.id(), username);
+        services.sharing().share(userId(), secret.id(), username);
         io.info("Shared with " + username + ".");
     }
 
     private void unshare() {
         String username = io.readLine("Remove access for (username)");
-        services.sharing().unshare(user.id(), secret.id(), username);
+        services.sharing().unshare(userId(), secret.id(), username);
         io.info("Access removed for " + username + ".");
     }
 
@@ -74,7 +74,7 @@ public class SecretDetailMenu {
             io.info("Cancelled.");
             return;
         }
-        services.transfers().transferSecret(user.id(), secret.id(), receiver);
+        services.transfers().transferSecret(userId(), secret.id(), receiver);
         io.info("Transfer requested. Waiting for " + receiver + " to accept.");
     }
 
@@ -83,14 +83,18 @@ public class SecretDetailMenu {
             io.info("Cancelled.");
             return;
         }
-        services.secrets().delete(user.id(), secret.id());
+        services.secrets().delete(userId(), secret.id());
         io.info("Secret deleted.");
         menu.close();
     }
 
     private void requestAccess() {
         String reason = io.readLine("Why do you need access?");
-        services.requests().requestAccess(user.id(), secret.id(), reason);
+        services.requests().requestAccess(userId(), secret.id(), reason);
         io.info("Request sent. The owner will see it under 'Pending requests for me'.");
+    }
+
+    private long userId() {
+        return session.user().id();
     }
 }
