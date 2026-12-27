@@ -152,7 +152,7 @@ class DefaultAuthServiceTest {
             }
         };
         var credentials = new AccountCredentials(countingHasher, FastCrypto.keyManagement(),
-                new AesGcmEncryptionService());
+                new AesGcmEncryptionService(), new com.vault.service.crypto.RsaKeyService(1024));
         var service = new DefaultAuthService(users, credentials,
                 new LoginLockService(users, new LoginLockPolicy(clock)));
 

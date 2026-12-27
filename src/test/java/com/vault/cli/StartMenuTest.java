@@ -27,10 +27,10 @@ class StartMenuTest {
 
     @Test
     void rejectsBlankSecretFieldsBeforeContinuing() {
-        TestConsole console = new TestConsole("3", " ", "3", "Token", " ", "0");
+        TestConsole console = new TestConsole("5", " ", "5", "Token", " ", "0");
         try (var database = TestDatabase.createWithSchema()) {
             var services = AppConfig.createServices(database);
-            Session session = new Session(new User(1L, "Alice"), services.encryption().newSecretKey());
+            Session session = new Session(new User(1L, "Alice"), services.encryption().newSecretKey(), null, null);
             new MainMenu(console.io(), services, session).run();
         }
 

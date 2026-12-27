@@ -15,7 +15,7 @@ import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
 class InMemoryUserRepositoryTest {
-    private static final StoredCredentials CREDENTIALS = new StoredCredentials("hash", "salt", "recovery");
+    private static final StoredCredentials CREDENTIALS = new StoredCredentials("hash", "salt", "recovery", "public", "private");
 
     private final InMemoryUserRepository users = new InMemoryUserRepository();
 

@@ -1,6 +1,7 @@
 package com.vault.service;
 
 import com.vault.model.PendingRequestView;
+import com.vault.model.Session;
 import java.util.List;
 
 public interface AccessRequestService {
@@ -12,7 +13,7 @@ public interface AccessRequestService {
 
     List<PendingRequestView> pendingForOwner(long ownerId);
 
-    void approve(long ownerId, long requestId);
+    void approve(Session ownerSession, long requestId);
 
     void reject(long ownerId, long requestId);
 }

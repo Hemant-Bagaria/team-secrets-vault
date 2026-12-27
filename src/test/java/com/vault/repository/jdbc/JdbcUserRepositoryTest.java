@@ -19,7 +19,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 class JdbcUserRepositoryTest {
-    private static final StoredCredentials CREDENTIALS = new StoredCredentials("hash", "salt", "recovery");
+    private static final StoredCredentials CREDENTIALS =
+            new StoredCredentials("hash", "salt", "recovery", "public-key", "encrypted-private-key");
 
     private final Database database = TestDatabase.createWithSchema();
     private final JdbcUserRepository users = new JdbcUserRepository(database);
@@ -69,7 +70,7 @@ class JdbcUserRepositoryTest {
     @Test
     void createKeepsOtherSqlErrorsGeneric() {
         DatabaseException error = assertThrows(DatabaseException.class,
-                () -> users.create("alice", new StoredCredentials(null, "salt", "recovery")));
+                () -> users.create("alice", new StoredCredentials(null, "salt", "recovery", "public", "private")));
 
         assertEquals("The database operation failed.", error.getMessage());
         assertTrue(error.getCause() instanceof SQLException);

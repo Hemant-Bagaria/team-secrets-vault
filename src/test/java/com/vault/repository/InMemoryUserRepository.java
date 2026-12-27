@@ -14,6 +14,11 @@ public class InMemoryUserRepository implements UserRepository {
     private long lastId;
 
     @Override
+    public synchronized Optional<UserAccount> findById(long userId) {
+        return Optional.ofNullable(accountsById.get(userId));
+    }
+
+    @Override
     public synchronized Optional<UserAccount> findByUsername(String username) {
         return accountsById.values().stream()
                 .filter(account -> account.username().equalsIgnoreCase(username))

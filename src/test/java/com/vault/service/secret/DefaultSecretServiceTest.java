@@ -18,6 +18,7 @@ import com.vault.model.User;
 import com.vault.repository.jdbc.Database;
 import com.vault.repository.jdbc.JdbcAuditLogRepository;
 import com.vault.repository.jdbc.JdbcSecretRepository;
+import com.vault.repository.jdbc.JdbcSecretShareRepository;
 import com.vault.repository.jdbc.JdbcUserRepository;
 import com.vault.repository.jdbc.TestDatabase;
 import com.vault.service.audit.DefaultAuditService;
@@ -30,6 +31,8 @@ import com.vault.service.crypto.Pbkdf2KeyManagementService;
 import com.vault.service.crypto.Pbkdf2PasswordHasher;
 import java.sql.SQLException;
 import java.time.Clock;
+import com.vault.service.crypto.RsaKeyService;
+import java.security.KeyPair;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
@@ -38,9 +41,12 @@ import org.junit.jupiter.api.Test;
 class DefaultSecretServiceTest {
     private final Database database = TestDatabase.createWithSchema();
     private final JdbcSecretRepository secretRepository = new JdbcSecretRepository(database);
+    private final JdbcSecretShareRepository shareRepository = new JdbcSecretShareRepository(database);
     private final AesGcmEncryptionService encryption = new AesGcmEncryptionService();
+    private final RsaKeyService asymmetricKeys = new RsaKeyService(1024);
     private final DefaultAuditService audit = new DefaultAuditService(new JdbcAuditLogRepository(database));
-    private final DefaultSecretService secrets = new DefaultSecretService(secretRepository, encryption, audit);
+    private final DefaultSecretService secrets =
+            new DefaultSecretService(secretRepository, shareRepository, encryption, asymmetricKeys, audit);
     private final Session alice = newSession("alice");
     private final Session bob = newSession("bob");
 
@@ -100,7 +106,9 @@ class DefaultSecretServiceTest {
     void revealFailsWithTheWrongMasterKey() {
         secrets.createSecret(alice, publicSecret("db", "hunter2"));
         long secretId = idOf(alice, "db");
-        Session aliceWithAnotherKey = new Session(alice.user(), encryption.newSecretKey());
+        KeyPair otherKeys = asymmetricKeys.newKeyPair();
+        Session aliceWithAnotherKey = new Session(alice.user(), encryption.newSecretKey(),
+                otherKeys.getPublic(), otherKeys.getPrivate());
 
         assertThrows(EncryptionException.class, () -> secrets.reveal(aliceWithAnotherKey, secretId));
     }
@@ -206,7 +214,7 @@ class DefaultSecretServiceTest {
     void signupRecoveryKeyCanRevealAnExistingSecret() {
         var accounts = new JdbcUserRepository(database);
         var credentials = new AccountCredentials(new Pbkdf2PasswordHasher(),
-                new Pbkdf2KeyManagementService(1_000), encryption);
+                new Pbkdf2KeyManagementService(1_000), encryption, asymmetricKeys);
         var auth = new DefaultAuthService(accounts, credentials,
                 new LoginLockService(accounts, new LoginLockPolicy(Clock.systemUTC())));
         String password = "  Recoverable-pass9  ";
@@ -216,7 +224,9 @@ class DefaultSecretServiceTest {
         secrets.createSecret(original, publicSecret("token", value));
         long secretId = idOf(original, "token");
         StoredCredentials stored = accounts.findByUsername("recovery-test").orElseThrow().credentials();
-        Session recovered = new Session(original.user(), credentials.recoverMasterKey(recoveryKey, stored));
+        var recoveredKey = auth.recoverMasterKey("recovery-test", recoveryKey);
+        Session recovered = new Session(original.user(), recoveredKey, credentials.publicKey(stored),
+                credentials.privateKey(recoveredKey, stored));
 
         assertEquals(value, secrets.reveal(recovered, secretId));
     }
@@ -264,9 +274,12 @@ class DefaultSecretServiceTest {
     }
 
     private Session newSession(String username) {
+        KeyPair keyPair = asymmetricKeys.newKeyPair();
         long id = new JdbcUserRepository(database)
-                .create(username, new StoredCredentials("hash", "salt", "recovery")).id();
-        return new Session(new User(id, username), encryption.newSecretKey());
+                .create(username, new StoredCredentials("hash", "salt", "recovery",
+                        asymmetricKeys.encodePublicKey(keyPair.getPublic()), "enc-priv")).id();
+        return new Session(new User(id, username), encryption.newSecretKey(),
+                keyPair.getPublic(), keyPair.getPrivate());
     }
 
     private NewSecret publicSecret(String name, String value) {

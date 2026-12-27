@@ -62,7 +62,7 @@ public class SecretDetailMenu {
 
     private void share() {
         String username = io.readLine("Share with (username)");
-        services.sharing().share(userId(), secret.id(), username);
+        services.sharing().share(session, secret.id(), username);
         io.info("Shared with " + username + ".");
     }
 
