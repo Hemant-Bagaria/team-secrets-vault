@@ -55,7 +55,8 @@ public class MainMenu {
         if (services.transfers().isAvailable()) {
             menu.addOption("Transfer all my secrets", this::transferAllSecrets);
         }
-        return menu.addOption("Audit log", this::showAuditLog);
+        return menu.addOption("Reports", () -> new ReportsMenu(io, services, userId).run())
+                .addOption("Audit log", this::showAuditLog);
     }
 
     private void showLoginSummary() {
@@ -89,7 +90,7 @@ public class MainMenu {
             io.info("Cancelled.");
             return;
         }
-        services.transfers().transferAllSecrets(session.user().id(), receiver);
+        services.transfers().transferAllSecrets(session, receiver);
         io.info("Transfer requested. You stay the owner until " + receiver + " accepts.");
     }
 

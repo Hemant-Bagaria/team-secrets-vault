@@ -57,11 +57,27 @@ CREATE TABLE IF NOT EXISTS access_requests (
     reason       VARCHAR(500) NOT NULL,
     status       VARCHAR(20)  NOT NULL DEFAULT 'PENDING',
     pending_requester_id BIGINT GENERATED ALWAYS AS (CASE WHEN status = 'PENDING' THEN requester_id ELSE NULL END),
+    requester_notified BOOLEAN NOT NULL DEFAULT FALSE,
     created_at   TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
     decided_at   DATETIME(3)  NULL,
     UNIQUE KEY uq_pending_request (secret_id, pending_requester_id),
     FOREIGN KEY (secret_id) REFERENCES secrets(id) ON DELETE CASCADE,
     FOREIGN KEY (requester_id) REFERENCES users(id)
+);
+
+CREATE TABLE IF NOT EXISTS ownership_transfers (
+    id            BIGINT      AUTO_INCREMENT PRIMARY KEY,
+    secret_id     BIGINT      NOT NULL,
+    from_user_id  BIGINT      NOT NULL,
+    to_user_id    BIGINT      NOT NULL,
+    encrypted_key TEXT        NOT NULL,
+    status        VARCHAR(20) NOT NULL DEFAULT 'PENDING',
+    batch_id      VARCHAR(36) NULL,
+    created_at    TIMESTAMP   NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    responded_at  DATETIME(3) NULL,
+    FOREIGN KEY (secret_id) REFERENCES secrets(id) ON DELETE CASCADE,
+    FOREIGN KEY (from_user_id) REFERENCES users(id),
+    FOREIGN KEY (to_user_id) REFERENCES users(id)
 );
 
 CREATE TABLE IF NOT EXISTS audit_logs (

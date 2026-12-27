@@ -1,6 +1,7 @@
 package com.vault.service;
 
 import com.vault.model.PendingTransferView;
+import com.vault.model.Session;
 import java.util.List;
 
 public interface TransferService {
@@ -8,9 +9,9 @@ public interface TransferService {
         return true;
     }
 
-    void transferSecret(long senderId, long secretId, String receiverUsername);
+    void transferSecret(Session senderSession, long secretId, String receiverUsername);
 
-    void transferAllSecrets(long senderId, String receiverUsername);
+    void transferAllSecrets(Session senderSession, String receiverUsername);
 
     List<PendingTransferView> pendingForReceiver(long userId);
 

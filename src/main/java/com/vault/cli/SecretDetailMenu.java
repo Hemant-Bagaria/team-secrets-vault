@@ -79,7 +79,7 @@ public class SecretDetailMenu {
             io.info("Cancelled.");
             return;
         }
-        services.transfers().transferSecret(userId(), secret.id(), receiver);
+        services.transfers().transferSecret(session, secret.id(), receiver);
         io.info("Transfer requested. Waiting for " + receiver + " to accept.");
     }
 

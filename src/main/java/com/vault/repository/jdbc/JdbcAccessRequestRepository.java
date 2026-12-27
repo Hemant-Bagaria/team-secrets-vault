@@ -31,6 +31,12 @@ public class JdbcAccessRequestRepository implements AccessRequestRepository {
             + "JOIN users u ON u.id = r.requester_id "
             + "WHERE s.owner_id = ? AND r.status = 'PENDING' "
             + "ORDER BY r.created_at, r.id";
+    private static final String SELECT_UNNOTIFIED_DECISIONS = "SELECT r.id, s.name AS secret_name, r.status "
+            + "FROM access_requests r JOIN secrets s ON s.id = r.secret_id "
+            + "WHERE r.requester_id = ? AND r.status <> 'PENDING' AND r.requester_notified = FALSE "
+            + "ORDER BY r.decided_at, r.id";
+    private static final String MARK_DECISIONS_NOTIFIED = "UPDATE access_requests SET requester_notified = TRUE "
+            + "WHERE requester_id = ? AND status <> 'PENDING' AND requester_notified = FALSE";
     private static final String UPDATE_DECISION = "UPDATE access_requests SET status = ?, decided_at = ? "
             + "WHERE id = ? AND status = 'PENDING'";
 
@@ -108,6 +114,30 @@ public class JdbcAccessRequestRepository implements AccessRequestRepository {
         } catch (SQLException e) {
             throw DatabaseException.failed(e);
         }
+    }
+
+    @Override
+    public List<String> consumeUnnotifiedDecisions(long requesterId) {
+        return database.inTransaction(connection -> {
+            List<String> messages = new ArrayList<>();
+            try (PreparedStatement select = connection.prepareStatement(SELECT_UNNOTIFIED_DECISIONS)) {
+                select.setLong(1, requesterId);
+                try (ResultSet rows = select.executeQuery()) {
+                    while (rows.next()) {
+                        String status = rows.getString("status").toLowerCase();
+                        messages.add("Your access request for '" + rows.getString("secret_name")
+                                + "' was " + status + ".");
+                    }
+                }
+            }
+            if (!messages.isEmpty()) {
+                try (PreparedStatement update = connection.prepareStatement(MARK_DECISIONS_NOTIFIED)) {
+                    update.setLong(1, requesterId);
+                    update.executeUpdate();
+                }
+            }
+            return messages;
+        });
     }
 
     @Override
