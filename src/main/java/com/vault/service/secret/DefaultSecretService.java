@@ -65,8 +65,7 @@ public class DefaultSecretService implements SecretService {
         EncryptedSecret encrypted = new EncryptedSecret(name, encryption.encrypt(newSecret.value(), secretKey),
                 newSecret.isPrivate(), newSecret.expiresAt());
         String ownerWrappedKey = encryption.wrapKey(secretKey, session.masterKey());
-        Secret created = secrets.create(ownerId, encrypted, ownerWrappedKey);
-        audit.record(ownerId, AuditAction.SECRET_ADDED, created);
+        secrets.create(ownerId, encrypted, ownerWrappedKey);
     }
 
     @Override
@@ -84,15 +83,13 @@ public class DefaultSecretService implements SecretService {
         Secret secret = requireOwnedSecret(userId, secretId, "change");
         SecretInputRules.checkValue(newValue);
         SecretKey secretKey = openSecretKey(session, secret);
-        secrets.updateValue(secretId, encryption.encrypt(newValue, secretKey));
-        audit.record(userId, AuditAction.SECRET_CHANGED, secret);
+        secrets.updateValue(secret, encryption.encrypt(newValue, secretKey));
     }
 
     @Override
     public void delete(long userId, long secretId) {
         Secret secret = requireOwnedSecret(userId, secretId, "delete");
-        secrets.delete(secretId);
-        audit.record(userId, AuditAction.SECRET_DELETED, secret);
+        secrets.delete(secret);
     }
 
     private List<SecretSummary> summaries(List<SecretListing> listings, long userId) {

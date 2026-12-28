@@ -30,11 +30,14 @@ public class SecretDetailMenu {
 
     private void addOwnerOptions() {
         menu.addOption("Reveal", this::reveal)
-                .addOption("Change", this::changeValue)
-                .addOption("Share", this::share)
-                .addOption("Unshare", this::unshare)
-                .addOption("Transfer ownership", this::transferOwnership)
-                .addOption("Delete", this::delete);
+                .addOption("Change", this::changeValue);
+        if (services.sharing().isAvailable()) {
+            menu.addOption("Share", this::share).addOption("Unshare", this::unshare);
+        }
+        if (services.transfers().isAvailable()) {
+            menu.addOption("Transfer ownership", this::transferOwnership);
+        }
+        menu.addOption("Delete", this::delete);
     }
 
     private void addSharedUserOptions() {
@@ -42,7 +45,9 @@ public class SecretDetailMenu {
     }
 
     private void addOutsiderOptions() {
-        menu.addOption("Request access", this::requestAccess);
+        if (services.requests().isAvailable()) {
+            menu.addOption("Request access", this::requestAccess);
+        }
     }
 
     private void reveal() {

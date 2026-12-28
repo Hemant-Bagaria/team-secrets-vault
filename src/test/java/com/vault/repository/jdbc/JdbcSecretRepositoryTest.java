@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.vault.exception.DatabaseException;
+import com.vault.exception.VaultException;
 import com.vault.model.EncryptedSecret;
 import com.vault.model.Secret;
 import com.vault.model.SecretListing;
@@ -13,6 +14,7 @@ import com.vault.model.StoredCredentials;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 class JdbcSecretRepositoryTest {
@@ -20,6 +22,11 @@ class JdbcSecretRepositoryTest {
     private final JdbcSecretRepository secrets = new JdbcSecretRepository(database);
     private final long aliceId = newUser("alice");
     private final long bobId = newUser("bob");
+
+    @AfterEach
+    void closeDatabase() {
+        database.close();
+    }
 
     @Test
     void createStoresTheSecretAndTheOwnersKey() {
@@ -42,7 +49,9 @@ class JdbcSecretRepositoryTest {
     void createRejectsTheSameNameForTheSameOwner() {
         secrets.create(aliceId, encrypted("db", false), "wrapped-key");
 
-        assertThrows(DatabaseException.class, () -> secrets.create(aliceId, encrypted("db", false), "wrapped-key"));
+        VaultException duplicate = assertThrows(VaultException.class,
+                () -> secrets.create(aliceId, encrypted("DB", false), "wrapped-key"));
+        assertEquals("You already have a secret with that name.", duplicate.getMessage());
     }
 
     @Test
@@ -91,7 +100,7 @@ class JdbcSecretRepositoryTest {
     void deleteAlsoRemovesTheKeys() {
         Secret created = secrets.create(aliceId, encrypted("db", false), "wrapped-key");
 
-        secrets.delete(created.id());
+        secrets.delete(created);
 
         assertEquals(Optional.empty(), secrets.findWrappedKey(created.id(), aliceId));
     }
@@ -100,14 +109,17 @@ class JdbcSecretRepositoryTest {
     void updateValueChangesTheStoredValue() {
         Secret created = secrets.create(aliceId, encrypted("db", false), "wrapped-key");
 
-        secrets.updateValue(created.id(), "new-cipher");
+        secrets.updateValue(created, "new-cipher");
 
         assertEquals("new-cipher", secrets.findById(created.id()).orElseThrow().encryptedValue());
     }
 
     @Test
     void updateValueRejectsAnUnknownSecret() {
-        assertThrows(IllegalArgumentException.class, () -> secrets.updateValue(99, "cipher"));
+        Secret created = secrets.create(aliceId, encrypted("db", false), "wrapped-key");
+        secrets.delete(created);
+
+        assertThrows(VaultException.class, () -> secrets.updateValue(created, "cipher"));
     }
 
     private EncryptedSecret encrypted(String name, boolean isPrivate) {

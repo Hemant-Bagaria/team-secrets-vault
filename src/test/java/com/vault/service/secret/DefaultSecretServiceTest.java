@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.vault.exception.DatabaseException;
 import com.vault.exception.EncryptionException;
 import com.vault.exception.VaultException;
 import com.vault.model.AccessLevel;
@@ -20,9 +21,18 @@ import com.vault.repository.jdbc.JdbcSecretRepository;
 import com.vault.repository.jdbc.JdbcUserRepository;
 import com.vault.repository.jdbc.TestDatabase;
 import com.vault.service.audit.DefaultAuditService;
+import com.vault.service.auth.AccountCredentials;
+import com.vault.service.auth.DefaultAuthService;
+import com.vault.service.auth.LoginLockPolicy;
+import com.vault.service.auth.LoginLockService;
 import com.vault.service.crypto.AesGcmEncryptionService;
+import com.vault.service.crypto.Pbkdf2KeyManagementService;
+import com.vault.service.crypto.Pbkdf2PasswordHasher;
+import java.sql.SQLException;
+import java.time.Clock;
 import java.util.List;
 import java.util.Optional;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 class DefaultSecretServiceTest {
@@ -33,6 +43,11 @@ class DefaultSecretServiceTest {
     private final DefaultSecretService secrets = new DefaultSecretService(secretRepository, encryption, audit);
     private final Session alice = newSession("alice");
     private final Session bob = newSession("bob");
+
+    @AfterEach
+    void closeDatabase() {
+        database.close();
+    }
 
     @Test
     void ownerCanRevealASecretTheyAdded() {
@@ -185,6 +200,67 @@ class DefaultSecretServiceTest {
         assertEquals(List.of("SECRET_DELETED", "SECRET_CHANGED", "SECRET_REVEALED", "SECRET_ADDED"),
                 history.stream().map(AuditEntry::action).toList());
         assertEquals(Optional.of("db"), history.get(0).secretName());
+    }
+
+    @Test
+    void signupRecoveryKeyCanRevealAnExistingSecret() {
+        var accounts = new JdbcUserRepository(database);
+        var credentials = new AccountCredentials(new Pbkdf2PasswordHasher(),
+                new Pbkdf2KeyManagementService(1_000), encryption);
+        var auth = new DefaultAuthService(accounts, credentials,
+                new LoginLockService(accounts, new LoginLockPolicy(Clock.systemUTC())));
+        String password = "  Recoverable-pass9  ";
+        String recoveryKey = auth.register("recovery-test", password);
+        Session original = auth.login("recovery-test", password);
+        String value = "  exact secret value  ";
+        secrets.createSecret(original, publicSecret("token", value));
+        long secretId = idOf(original, "token");
+        StoredCredentials stored = accounts.findByUsername("recovery-test").orElseThrow().credentials();
+        Session recovered = new Session(original.user(), credentials.recoverMasterKey(recoveryKey, stored));
+
+        assertEquals(value, secrets.reveal(recovered, secretId));
+    }
+
+    @Test
+    void failedCreateAuditRollsBackTheSecretAndItsOwnerKey() throws SQLException {
+        preventAuditAction("SECRET_ADDED");
+
+        assertThrows(DatabaseException.class, () -> secrets.createSecret(alice, publicSecret("db", "initial")));
+
+        assertTrue(secrets.listOwned(alice.user().id()).isEmpty());
+        assertTrue(audit.historyFor(alice.user().id()).isEmpty());
+    }
+
+    @Test
+    void failedChangeAuditRollsBackTheNewValue() throws SQLException {
+        secrets.createSecret(alice, publicSecret("db", "initial"));
+        long id = idOf(alice, "db");
+        preventAuditAction("SECRET_CHANGED");
+
+        assertThrows(DatabaseException.class, () -> secrets.changeValue(alice, id, "new"));
+
+        assertEquals(List.of("SECRET_ADDED"), audit.historyFor(alice.user().id()).stream()
+                .map(AuditEntry::action).toList());
+        assertEquals("initial", secrets.reveal(alice, id));
+    }
+
+    @Test
+    void failedDeleteAuditRestoresTheSecretAndItsOwnerKey() throws SQLException {
+        secrets.createSecret(alice, publicSecret("db", "initial"));
+        long id = idOf(alice, "db");
+        preventAuditAction("SECRET_DELETED");
+
+        assertThrows(DatabaseException.class, () -> secrets.delete(alice.user().id(), id));
+
+        assertEquals(List.of("SECRET_ADDED"), audit.historyFor(alice.user().id()).stream()
+                .map(AuditEntry::action).toList());
+        assertEquals("initial", secrets.reveal(alice, id));
+    }
+
+    private void preventAuditAction(String action) throws SQLException {
+        try (var connection = database.openConnection(); var statement = connection.createStatement()) {
+            statement.execute("ALTER TABLE audit_logs ADD CHECK (action <> '" + action + "')");
+        }
     }
 
     private Session newSession(String username) {

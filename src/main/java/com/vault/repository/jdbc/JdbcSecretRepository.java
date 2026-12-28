@@ -1,6 +1,8 @@
 package com.vault.repository.jdbc;
 
 import com.vault.exception.DatabaseException;
+import com.vault.exception.VaultException;
+import com.vault.model.AuditAction;
 import com.vault.model.EncryptedSecret;
 import com.vault.model.Secret;
 import com.vault.model.SecretListing;
@@ -27,8 +29,8 @@ public class JdbcSecretRepository implements SecretRepository {
     private static final String NAME_EXISTS = "SELECT 1 FROM secrets WHERE owner_id = ? AND LOWER(name) = LOWER(?)";
     private static final String SELECT_KEY = "SELECT encrypted_key FROM secret_keys WHERE secret_id = ? "
             + "AND user_id = ?";
-    private static final String UPDATE_VALUE = "UPDATE secrets SET encrypted_value = ? WHERE id = ?";
-    private static final String DELETE = "DELETE FROM secrets WHERE id = ?";
+    private static final String UPDATE_VALUE = "UPDATE secrets SET encrypted_value = ? WHERE id = ? AND owner_id = ?";
+    private static final String DELETE = "DELETE FROM secrets WHERE id = ? AND owner_id = ?";
 
     private final Database database;
 
@@ -41,8 +43,10 @@ public class JdbcSecretRepository implements SecretRepository {
         return database.inTransaction(connection -> {
             long secretId = insertSecret(connection, ownerId, secret);
             insertKey(connection, secretId, ownerId, ownerWrappedKey);
-            return new Secret(secretId, secret.name(), secret.encryptedValue(), ownerId, secret.isPrivate(),
+            Secret created = new Secret(secretId, secret.name(), secret.encryptedValue(), ownerId, secret.isPrivate(),
                     secret.expiresAt());
+            JdbcAuditLogRepository.append(connection, ownerId, AuditAction.SECRET_ADDED, created);
+            return created;
         });
     }
 
@@ -105,26 +109,30 @@ public class JdbcSecretRepository implements SecretRepository {
     }
 
     @Override
-    public void updateValue(long secretId, String encryptedValue) {
-        try (Connection connection = database.openConnection();
-             PreparedStatement statement = connection.prepareStatement(UPDATE_VALUE)) {
-            statement.setString(1, encryptedValue);
-            statement.setLong(2, secretId);
-            requireOneRow(statement.executeUpdate(), secretId);
-        } catch (SQLException e) {
-            throw DatabaseException.failed(e);
-        }
+    public void updateValue(Secret secret, String encryptedValue) {
+        database.inTransaction(connection -> {
+            try (PreparedStatement statement = connection.prepareStatement(UPDATE_VALUE)) {
+                statement.setString(1, encryptedValue);
+                statement.setLong(2, secret.id());
+                statement.setLong(3, secret.ownerId());
+                requireOneRow(statement.executeUpdate());
+            }
+            JdbcAuditLogRepository.append(connection, secret.ownerId(), AuditAction.SECRET_CHANGED, secret);
+            return null;
+        });
     }
 
     @Override
-    public void delete(long secretId) {
-        try (Connection connection = database.openConnection();
-             PreparedStatement statement = connection.prepareStatement(DELETE)) {
-            statement.setLong(1, secretId);
-            requireOneRow(statement.executeUpdate(), secretId);
-        } catch (SQLException e) {
-            throw DatabaseException.failed(e);
-        }
+    public void delete(Secret secret) {
+        database.inTransaction(connection -> {
+            try (PreparedStatement statement = connection.prepareStatement(DELETE)) {
+                statement.setLong(1, secret.id());
+                statement.setLong(2, secret.ownerId());
+                requireOneRow(statement.executeUpdate());
+            }
+            JdbcAuditLogRepository.append(connection, secret.ownerId(), AuditAction.SECRET_DELETED, secret);
+            return null;
+        });
     }
 
     private long insertSecret(Connection connection, long ownerId, EncryptedSecret secret) throws SQLException {
@@ -134,7 +142,14 @@ public class JdbcSecretRepository implements SecretRepository {
             statement.setLong(3, ownerId);
             statement.setBoolean(4, secret.isPrivate());
             JdbcSupport.bindOptionalDate(statement, 5, secret.expiresAt());
-            statement.executeUpdate();
+            try {
+                statement.executeUpdate();
+            } catch (SQLException failure) {
+                if (JdbcSupport.isDuplicateKey(failure)) {
+                    throw new VaultException("You already have a secret with that name.");
+                }
+                throw failure;
+            }
             return JdbcSupport.generatedId(statement);
         }
     }
@@ -148,9 +163,9 @@ public class JdbcSecretRepository implements SecretRepository {
         }
     }
 
-    private void requireOneRow(int changedRows, long secretId) {
+    private void requireOneRow(int changedRows) {
         if (changedRows == 0) {
-            throw new IllegalArgumentException("There is no secret with id " + secretId + ".");
+            throw new VaultException("The secret no longer exists or you no longer own it.");
         }
     }
 

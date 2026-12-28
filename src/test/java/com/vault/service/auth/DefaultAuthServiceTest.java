@@ -8,8 +8,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.vault.exception.VaultException;
 import com.vault.repository.InMemoryUserRepository;
 import com.vault.service.AuthService;
+import com.vault.service.PasswordHasher;
+import com.vault.service.crypto.AesGcmEncryptionService;
+import com.vault.service.crypto.Pbkdf2PasswordHasher;
 import java.time.Duration;
 import java.util.Base64;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
 class DefaultAuthServiceTest {
@@ -127,6 +131,37 @@ class DefaultAuthServiceTest {
 
         assertTrue(users.findByUsername("alice").orElseThrow().loginState().lockedUntil().isPresent());
         assertEquals("Invalid username or password.", error.getMessage());
+    }
+
+    @Test
+    void lockedAndUnknownAccountsBothPerformPasswordVerification() {
+        auth.register("alice", PASSWORD);
+        failLogins(5);
+        var checks = new AtomicInteger();
+        PasswordHasher realHasher = new Pbkdf2PasswordHasher();
+        PasswordHasher countingHasher = new PasswordHasher() {
+            @Override
+            public String hash(String password) {
+                return realHasher.hash(password);
+            }
+
+            @Override
+            public boolean matches(String password, String storedHashText) {
+                checks.incrementAndGet();
+                return realHasher.matches(password, storedHashText);
+            }
+        };
+        var credentials = new AccountCredentials(countingHasher, FastCrypto.keyManagement(),
+                new AesGcmEncryptionService());
+        var service = new DefaultAuthService(users, credentials,
+                new LoginLockService(users, new LoginLockPolicy(clock)));
+
+        VaultException unknown = assertThrows(VaultException.class, () -> service.login("nobody", PASSWORD));
+        assertEquals(1, checks.get());
+        VaultException locked = assertThrows(VaultException.class, () -> service.login("alice", PASSWORD));
+        assertEquals(2, checks.get());
+        assertEquals("Invalid username or password.", unknown.getMessage());
+        assertEquals(unknown.getMessage(), locked.getMessage());
     }
 
     @Test

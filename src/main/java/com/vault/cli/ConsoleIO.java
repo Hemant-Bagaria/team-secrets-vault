@@ -52,24 +52,28 @@ public class ConsoleIO {
     }
 
     public String readLine(String prompt) {
+        return readRawLine(prompt).trim();
+    }
+
+    private String readRawLine(String prompt) {
         if (console != null) {
             String line = console.readLine("%s: ", prompt);
             if (line == null) {
                 throw new InputClosedException();
             }
-            return line.trim();
+            return line;
         }
         output.print(prompt + ": ");
         if (!input.hasNextLine()) {
             throw new InputClosedException();
         }
-        return input.nextLine().trim();
+        return input.nextLine();
     }
 
     /** Hides the typing when a real terminal is available; IDE consoles fall back to plain input. */
     public String readSecret(String prompt) {
         if (console == null) {
-            return readLine(prompt);
+            return readRawLine(prompt);
         }
         char[] typed = console.readPassword("%s: ", prompt);
         if (typed == null) {

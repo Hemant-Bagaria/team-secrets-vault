@@ -35,19 +35,27 @@ public class MainMenu {
     private Menu buildMenu() {
         SecretService secrets = services.secrets();
         long userId = session.user().id();
-        return new Menu("Main menu (" + session.user().username() + ")", "Logout")
+        Menu menu = new Menu("Main menu (" + session.user().username() + ")", "Logout")
                 .addOption("View all secrets",
                         () -> browser.show("All secrets", secrets.listVisible(userId)))
                 .addOption("View my secrets",
-                        () -> browser.show("My secrets", secrets.listOwned(userId)))
-                .addOption("View shared with me",
-                        () -> browser.show("Shared with me", secrets.listSharedWith(userId)))
-                .addOption("Request access",
-                        () -> browser.show("Secrets you can request access to", secrets.listRequestable(userId)))
-                .addOption("Add new secret", this::addSecret)
-                .addOption("Pending requests for me", () -> new PendingMenu(io, services, session.user()).run())
-                .addOption("Transfer all my secrets", this::transferAllSecrets)
-                .addOption("Audit log", this::showAuditLog);
+                        () -> browser.show("My secrets", secrets.listOwned(userId)));
+        if (services.sharing().isAvailable()) {
+            menu.addOption("View shared with me",
+                    () -> browser.show("Shared with me", secrets.listSharedWith(userId)));
+        }
+        if (services.requests().isAvailable()) {
+            menu.addOption("Request access",
+                    () -> browser.show("Secrets you can request access to", secrets.listRequestable(userId)));
+        }
+        menu.addOption("Add new secret", this::addSecret);
+        if (services.requests().isAvailable() || services.transfers().isAvailable()) {
+            menu.addOption("Pending requests for me", () -> new PendingMenu(io, services, session.user()).run());
+        }
+        if (services.transfers().isAvailable()) {
+            menu.addOption("Transfer all my secrets", this::transferAllSecrets);
+        }
+        return menu.addOption("Audit log", this::showAuditLog);
     }
 
     private void showLoginSummary() {

@@ -15,11 +15,13 @@ public class AccountCredentials {
     private final PasswordHasher hasher;
     private final KeyManagementService keys;
     private final EncryptionService encryption;
+    private final String unknownAccountHash;
 
     public AccountCredentials(PasswordHasher hasher, KeyManagementService keys, EncryptionService encryption) {
         this.hasher = hasher;
         this.keys = keys;
         this.encryption = encryption;
+        this.unknownAccountHash = hasher.hash("unused login verification value");
     }
 
     public NewCredentials create(String masterPassword) {
@@ -39,6 +41,10 @@ public class AccountCredentials {
 
     public SecretKey masterKey(String masterPassword, StoredCredentials stored) {
         return keys.deriveWrappingKey(masterPassword, Base64.getDecoder().decode(stored.keyMaterial()));
+    }
+
+    void verifyWithoutAccount(String masterPassword) {
+        hasher.matches(masterPassword, unknownAccountHash);
     }
 
     public SecretKey recoverMasterKey(String recoveryKey, StoredCredentials stored) {

@@ -9,7 +9,15 @@ import java.time.LocalDate;
 import java.util.Optional;
 
 final class JdbcSupport {
+    private static final int MYSQL_DUPLICATE_KEY = 1062;
+    private static final String H2_DUPLICATE_KEY_STATE = "23505";
+
     private JdbcSupport() { }
+
+    static boolean isDuplicateKey(SQLException failure) {
+        return failure.getErrorCode() == MYSQL_DUPLICATE_KEY
+                || H2_DUPLICATE_KEY_STATE.equals(failure.getSQLState());
+    }
 
     static long generatedId(Statement statement) throws SQLException {
         try (ResultSet keys = statement.getGeneratedKeys()) {

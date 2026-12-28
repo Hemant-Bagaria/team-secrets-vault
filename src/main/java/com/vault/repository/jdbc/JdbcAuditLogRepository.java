@@ -30,15 +30,20 @@ public class JdbcAuditLogRepository implements AuditLogRepository {
 
     @Override
     public void append(long userId, AuditAction action, Secret secret) {
-        try (Connection connection = database.openConnection();
-             PreparedStatement statement = connection.prepareStatement(INSERT)) {
+        try (Connection connection = database.openConnection()) {
+            append(connection, userId, action, secret);
+        } catch (SQLException e) {
+            throw DatabaseException.failed(e);
+        }
+    }
+
+    static void append(Connection connection, long userId, AuditAction action, Secret secret) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(INSERT)) {
             statement.setLong(1, userId);
             statement.setLong(2, secret.id());
             statement.setString(3, secret.name());
             statement.setString(4, action.name());
             statement.executeUpdate();
-        } catch (SQLException e) {
-            throw DatabaseException.failed(e);
         }
     }
 

@@ -10,6 +10,7 @@ import com.vault.model.Secret;
 import com.vault.model.StoredCredentials;
 import java.util.List;
 import java.util.Optional;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 class JdbcAuditLogRepositoryTest {
@@ -21,10 +22,13 @@ class JdbcAuditLogRepositoryTest {
     private final Secret aliceSecret = secrets.create(aliceId,
             new EncryptedSecret("db", "cipher", false, Optional.empty()), "key");
 
+    @AfterEach
+    void closeDatabase() {
+        database.close();
+    }
+
     @Test
     void anEntryIsVisibleToThePersonWhoActed() {
-        auditLog.append(aliceId, AuditAction.SECRET_ADDED, aliceSecret);
-
         AuditEntry entry = auditLog.findVisibleTo(aliceId).get(0);
 
         assertEquals("alice", entry.username());
@@ -41,14 +45,11 @@ class JdbcAuditLogRepositoryTest {
 
     @Test
     void otherPeopleDoNotSeeTheEntry() {
-        auditLog.append(aliceId, AuditAction.SECRET_ADDED, aliceSecret);
-
         assertTrue(auditLog.findVisibleTo(bobId).isEmpty());
     }
 
     @Test
     void newestEntriesComeFirst() {
-        auditLog.append(aliceId, AuditAction.SECRET_ADDED, aliceSecret);
         auditLog.append(aliceId, AuditAction.SECRET_REVEALED, aliceSecret);
 
         List<String> actions = auditLog.findVisibleTo(aliceId).stream().map(AuditEntry::action).toList();
@@ -58,8 +59,7 @@ class JdbcAuditLogRepositoryTest {
 
     @Test
     void entriesSurviveDeletingTheSecret() {
-        auditLog.append(aliceId, AuditAction.SECRET_DELETED, aliceSecret);
-        secrets.delete(aliceSecret.id());
+        secrets.delete(aliceSecret);
 
         assertEquals(Optional.of("db"), auditLog.findVisibleTo(aliceId).get(0).secretName());
     }

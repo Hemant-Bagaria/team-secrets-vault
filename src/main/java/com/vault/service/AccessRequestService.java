@@ -4,6 +4,10 @@ import com.vault.model.PendingRequestView;
 import java.util.List;
 
 public interface AccessRequestService {
+    default boolean isAvailable() {
+        return true;
+    }
+
     void requestAccess(long userId, long secretId, String reason);
 
     List<PendingRequestView> pendingForOwner(long ownerId);

@@ -17,7 +17,7 @@ public interface SecretRepository {
 
     Optional<String> findWrappedKey(long secretId, long userId);
 
-    void updateValue(long secretId, String encryptedValue);
+    void updateValue(Secret secret, String encryptedValue);
 
-    void delete(long secretId);
+    void delete(Secret secret);
 }

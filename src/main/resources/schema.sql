@@ -3,6 +3,7 @@ USE team_vault;
 
 -- For an existing users table, check for usernames that collide under the new collation before running:
 -- ALTER TABLE users MODIFY username VARCHAR(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_as_ci NOT NULL;
+-- ALTER TABLE secrets MODIFY name VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_as_ci NOT NULL;
 CREATE TABLE IF NOT EXISTS users (
     id                    BIGINT       AUTO_INCREMENT PRIMARY KEY,
     username              VARCHAR(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_as_ci NOT NULL UNIQUE,
@@ -12,11 +13,11 @@ CREATE TABLE IF NOT EXISTS users (
     failed_login_attempts INT          NOT NULL DEFAULT 0,
     locked_until          DATETIME(3)  NULL COMMENT 'UTC wall-clock value written and read by JdbcUserRepository',
     created_at            TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
+) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS secrets (
     id              BIGINT       AUTO_INCREMENT PRIMARY KEY,
-    name            VARCHAR(100) NOT NULL,
+    name            VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_as_ci NOT NULL,
     encrypted_value TEXT         NOT NULL,
     owner_id        BIGINT       NOT NULL,
     is_private      BOOLEAN      NOT NULL DEFAULT FALSE,
@@ -25,7 +26,7 @@ CREATE TABLE IF NOT EXISTS secrets (
     updated_at      TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     UNIQUE KEY uq_secrets_owner_name (owner_id, name),
     FOREIGN KEY (owner_id) REFERENCES users(id)
-);
+) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS secret_keys (
     secret_id     BIGINT       NOT NULL,
@@ -34,7 +35,7 @@ CREATE TABLE IF NOT EXISTS secret_keys (
     PRIMARY KEY (secret_id, user_id),
     FOREIGN KEY (secret_id) REFERENCES secrets(id) ON DELETE CASCADE,
     FOREIGN KEY (user_id) REFERENCES users(id)
-);
+) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS audit_logs (
     id          BIGINT       AUTO_INCREMENT PRIMARY KEY,
@@ -44,4 +45,4 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     action      VARCHAR(40)  NOT NULL,
     timestamp   TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (user_id) REFERENCES users(id)
-);
+) ENGINE=InnoDB;
