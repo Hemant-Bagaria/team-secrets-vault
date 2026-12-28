@@ -3,6 +3,7 @@ package com.vault.cli;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.vault.config.AppConfig;
+import com.vault.model.Session;
 import com.vault.model.User;
 import org.junit.jupiter.api.Test;
 
@@ -24,8 +25,10 @@ class StartMenuTest {
     @Test
     void rejectsBlankSecretFieldsBeforeContinuing() {
         TestConsole console = new TestConsole("5", " ", "5", "Token", " ", "0");
+        var services = AppConfig.createServices();
+        Session session = new Session(new User(1L, "Alice"), services.encryption().newSecretKey());
 
-        new MainMenu(console.io(), AppConfig.createServices(), new User(1L, "Alice")).run();
+        new MainMenu(console.io(), services, session).run();
 
         String output = console.shownText();
         assertTrue(output.contains("The secret name cannot be empty."));

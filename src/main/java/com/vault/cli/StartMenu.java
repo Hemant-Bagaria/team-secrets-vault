@@ -2,7 +2,7 @@ package com.vault.cli;
 
 import com.vault.config.Services;
 import com.vault.exception.VaultException;
-import com.vault.model.User;
+import com.vault.model.Session;
 
 public class StartMenu {
     private final ConsoleIO io;
@@ -23,9 +23,9 @@ public class StartMenu {
     private void login() {
         String username = io.readLine("Username");
         String masterPassword = io.readSecret("Master password");
-        User user = services.auth().login(username, masterPassword);
-        io.info("Welcome, " + user.username() + ".");
-        new MainMenu(io, services, user).run();
+        Session session = services.auth().login(username, masterPassword);
+        io.info("Welcome, " + session.user().username() + ".");
+        new MainMenu(io, services, session).run();
     }
 
     private void signUp() {
@@ -36,7 +36,7 @@ public class StartMenu {
     }
 
     private String readConfirmedMasterPassword() {
-        String masterPassword = io.readSecret("Choose a master password");
+        String masterPassword = io.readSecret("Choose a master password (10+ characters, with a letter and a digit)");
         String repeated = io.readSecret("Repeat master password");
         if (!masterPassword.equals(repeated)) {
             throw new VaultException("The passwords do not match.");
