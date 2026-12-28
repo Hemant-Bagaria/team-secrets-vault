@@ -5,12 +5,13 @@ import com.vault.cli.InputClosedException;
 import com.vault.cli.StartMenu;
 import com.vault.config.AppConfig;
 import com.vault.exception.VaultException;
+import com.vault.repository.jdbc.Database;
 
 public class Main {
     public static void main(String[] args) {
         ConsoleIO io = new ConsoleIO();
-        try {
-            new StartMenu(io, AppConfig.createServices()).run();
+        try (Database database = AppConfig.openDatabase()) {
+            new StartMenu(io, AppConfig.createServices(database)).run();
             io.info("Goodbye.");
         } catch (VaultException e) {
             io.error(e.getMessage());

@@ -1,7 +1,9 @@
 package com.vault.config;
 
-import com.vault.repository.InMemoryUserRepository;
 import com.vault.repository.UserRepository;
+import com.vault.repository.jdbc.Database;
+import com.vault.repository.jdbc.DatabaseSettings;
+import com.vault.repository.jdbc.JdbcUserRepository;
 import com.vault.service.AuthService;
 import com.vault.service.EncryptionService;
 import com.vault.service.KeyManagementService;
@@ -19,18 +21,28 @@ import com.vault.service.placeholder.UnimplementedNotificationService;
 import com.vault.service.placeholder.UnimplementedSecretService;
 import com.vault.service.placeholder.UnimplementedSharingService;
 import com.vault.service.placeholder.UnimplementedTransferService;
+import java.nio.file.Path;
 import java.time.Clock;
 
 /** The only place where interfaces are connected to implementations. */
 public final class AppConfig {
+    private static final Path DATABASE_SETTINGS_FILE = Path.of("db.properties");
+
     private AppConfig() { }
 
-    public static Services createServices() {
+    public static Database openDatabase() {
+        return new Database(DatabaseSettings.fromFile(DATABASE_SETTINGS_FILE));
+    }
+
+    public static Services createServices(Database database) {
+        database.checkConnection();
+        JdbcUserRepository users = new JdbcUserRepository(database);
+        users.checkTable();
         EncryptionService encryption = new AesGcmEncryptionService();
         KeyManagementService keys = new Pbkdf2KeyManagementService();
         PasswordHasher passwordHasher = new Pbkdf2PasswordHasher();
         return new Services(
-                createAuthService(encryption, keys, passwordHasher),
+                createAuthService(users, encryption, keys, passwordHasher),
                 new UnimplementedSecretService(),
                 new UnimplementedSharingService(),
                 new UnimplementedAccessRequestService(),
@@ -42,9 +54,9 @@ public final class AppConfig {
                 passwordHasher);
     }
 
-    private static AuthService createAuthService(EncryptionService encryption, KeyManagementService keys,
+    private static AuthService createAuthService(UserRepository users, EncryptionService encryption,
+                                                 KeyManagementService keys,
                                                  PasswordHasher passwordHasher) {
-        UserRepository users = new InMemoryUserRepository();
         AccountCredentials credentials = new AccountCredentials(passwordHasher, keys, encryption);
         LoginLockService lockService = new LoginLockService(users, new LoginLockPolicy(Clock.systemUTC()));
         return new DefaultAuthService(users, credentials, lockService);
