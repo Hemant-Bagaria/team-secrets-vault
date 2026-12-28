@@ -56,8 +56,7 @@ public class DefaultTransferService implements TransferService {
             throw new VaultException("This secret already has a pending transfer.");
         }
         PublicKey receiverKey = asymmetricKeys.decodePublicKey(receiver.credentials().publicKey());
-        String wrappedForReceiver = wrapForReceiver(senderSession, secret, receiverKey);
-        transfers.createSingle(secretId, senderId, receiver.id(), wrappedForReceiver);
+        transfers.createSingle(senderId, receiver.id(), wrapForReceiver(senderSession, secret, receiverKey));
         audit.record(senderId, AuditAction.TRANSFER_REQUESTED, secret);
     }
 
@@ -80,7 +79,7 @@ public class DefaultTransferService implements TransferService {
         PublicKey receiverKey = asymmetricKeys.decodePublicKey(receiver.credentials().publicKey());
         List<NewTransferItem> items = new ArrayList<>();
         for (Secret secret : owned) {
-            items.add(new NewTransferItem(secret.id(), wrapForReceiver(senderSession, secret, receiverKey)));
+            items.add(wrapForReceiver(senderSession, secret, receiverKey));
         }
         String batchId = UUID.randomUUID().toString();
         transfers.createBatch(batchId, senderId, receiver.id(), items);
@@ -159,11 +158,11 @@ public class DefaultTransferService implements TransferService {
         return receiver;
     }
 
-    private String wrapForReceiver(Session senderSession, Secret secret, PublicKey receiverKey) {
+    private NewTransferItem wrapForReceiver(Session senderSession, Secret secret, PublicKey receiverKey) {
         String senderWrapped = secrets.findWrappedKey(secret.id(), senderSession.user().id())
                 .orElseThrow(() -> new VaultException("You do not have access to this secret."));
         SecretKey secretKey = asymmetricKeys.unwrapKey(senderWrapped, senderSession.privateKey());
-        return asymmetricKeys.wrapKey(secretKey, receiverKey);
+        return new NewTransferItem(secret.id(), senderWrapped, asymmetricKeys.wrapKey(secretKey, receiverKey));
     }
 
     private LocalDateTime now() {

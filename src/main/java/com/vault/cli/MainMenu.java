@@ -91,7 +91,8 @@ public class MainMenu {
             return;
         }
         services.transfers().transferAllSecrets(session, receiver);
-        io.info("Transfer requested. You stay the owner until " + receiver + " accepts.");
+        io.info("Transfer requested. You stay the owner until " + receiver
+                + " accepts. Only the recipient can accept or reject it.");
     }
 
     private void showAuditLog() {

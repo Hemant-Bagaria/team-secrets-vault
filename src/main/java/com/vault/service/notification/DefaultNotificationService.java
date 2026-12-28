@@ -22,7 +22,7 @@ public class DefaultNotificationService implements NotificationService {
 
     public DefaultNotificationService(AccessRequestRepository requests, OwnershipTransferRepository transfers,
                                       SecretService secrets, ExpiryPolicy expiryPolicy) {
-        this(requests, transfers, secrets, expiryPolicy, Clock.systemUTC());
+        this(requests, transfers, secrets, expiryPolicy, Clock.systemDefaultZone());
     }
 
     public DefaultNotificationService(AccessRequestRepository requests, OwnershipTransferRepository transfers,

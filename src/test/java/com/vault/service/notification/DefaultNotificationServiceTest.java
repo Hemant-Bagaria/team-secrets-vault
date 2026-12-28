@@ -19,12 +19,14 @@ import com.vault.service.audit.DefaultAuditService;
 import com.vault.service.crypto.AesGcmEncryptionService;
 import com.vault.service.crypto.RsaKeyService;
 import com.vault.service.request.DefaultAccessRequestService;
+import com.vault.service.report.DefaultReportService;
 import com.vault.service.secret.DefaultSecretService;
 import com.vault.service.transfer.DefaultTransferService;
 import java.security.KeyPair;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
@@ -85,6 +87,20 @@ class DefaultNotificationServiceTest {
 
         assertEquals(1, firstLogin.stream().filter(line -> line.contains("approved")).count());
         assertTrue(secondLogin.stream().noneMatch(line -> line.contains("approved")));
+    }
+
+    @Test
+    void expiryAlertsAndReportsUseTheLocalDateAcrossTheUtcDayBoundary() {
+        Clock localClock = Clock.fixed(Instant.parse("2026-12-28T02:00:00Z"), ZoneId.of("America/Los_Angeles"));
+        var localNotifications = new DefaultNotificationService(
+                requestRepository, transferRepository, secrets, new ExpiryPolicy(), localClock);
+        var localReports = new DefaultReportService(secrets, audit, new ExpiryPolicy(), localClock);
+        createSecret(alice, "local-token", LocalDate.of(2026, 12, 27));
+
+        List<String> summary = localNotifications.loginSummary(alice.user().id());
+
+        assertTrue(summary.stream().anyMatch(line -> line.startsWith("Expiring soon") && line.contains("local-token")));
+        assertEquals(0, localReports.expiringSoon(alice.user().id()).get(0).daysUntilExpiry());
     }
 
     private long createSecret(Session owner, String name, LocalDate expiresAt) {

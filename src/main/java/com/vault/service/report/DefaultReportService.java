@@ -25,7 +25,7 @@ public class DefaultReportService implements ReportService {
     private final Clock clock;
 
     public DefaultReportService(SecretService secrets, AuditService audit, ExpiryPolicy expiryPolicy) {
-        this(secrets, audit, expiryPolicy, Clock.systemUTC());
+        this(secrets, audit, expiryPolicy, Clock.systemDefaultZone());
     }
 
     public DefaultReportService(SecretService secrets, AuditService audit, ExpiryPolicy expiryPolicy, Clock clock) {

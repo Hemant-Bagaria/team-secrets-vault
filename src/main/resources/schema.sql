@@ -65,20 +65,24 @@ CREATE TABLE IF NOT EXISTS access_requests (
     FOREIGN KEY (requester_id) REFERENCES users(id)
 );
 
+-- For an existing ownership_transfers table, use migrations/ownership-transfers.sql.
 CREATE TABLE IF NOT EXISTS ownership_transfers (
     id            BIGINT      AUTO_INCREMENT PRIMARY KEY,
     secret_id     BIGINT      NOT NULL,
     from_user_id  BIGINT      NOT NULL,
     to_user_id    BIGINT      NOT NULL,
-    encrypted_key TEXT        NOT NULL,
+    encrypted_key TEXT        NULL,
+    sender_key_fingerprint CHAR(64) NULL,
     status        VARCHAR(20) NOT NULL DEFAULT 'PENDING',
+    pending_secret_id BIGINT GENERATED ALWAYS AS (CASE WHEN status = 'PENDING' THEN secret_id ELSE NULL END),
     batch_id      VARCHAR(36) NULL,
     created_at    TIMESTAMP   NOT NULL DEFAULT CURRENT_TIMESTAMP,
     responded_at  DATETIME(3) NULL,
+    UNIQUE KEY uq_pending_transfer (pending_secret_id),
     FOREIGN KEY (secret_id) REFERENCES secrets(id) ON DELETE CASCADE,
     FOREIGN KEY (from_user_id) REFERENCES users(id),
     FOREIGN KEY (to_user_id) REFERENCES users(id)
-);
+) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS audit_logs (
     id          BIGINT       AUTO_INCREMENT PRIMARY KEY,

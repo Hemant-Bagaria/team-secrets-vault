@@ -1,17 +1,24 @@
 package com.vault.repository.jdbc;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
+
 import com.vault.exception.DatabaseException;
+import com.vault.exception.VaultException;
 import com.vault.model.NewTransferItem;
 import com.vault.model.OwnershipTransfer;
 import com.vault.model.PendingTransferView;
 import com.vault.model.TransferStatus;
 import com.vault.repository.OwnershipTransferRepository;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -19,15 +26,13 @@ import java.util.Optional;
 
 public class JdbcOwnershipTransferRepository implements OwnershipTransferRepository {
     private static final String INSERT = "INSERT INTO ownership_transfers "
-            + "(secret_id, from_user_id, to_user_id, encrypted_key, status, batch_id) "
-            + "VALUES (?, ?, ?, ?, 'PENDING', ?)";
-    private static final String SELECT_COLUMNS = "SELECT id, secret_id, from_user_id, to_user_id, encrypted_key, "
+            + "(secret_id, from_user_id, to_user_id, encrypted_key, sender_key_fingerprint, status, batch_id) "
+            + "VALUES (?, ?, ?, ?, ?, 'PENDING', ?)";
+    private static final String SELECT_COLUMNS = "SELECT id, secret_id, from_user_id, to_user_id, "
             + "status, batch_id, created_at, responded_at FROM ownership_transfers ";
     private static final String SELECT_BY_ID = SELECT_COLUMNS + "WHERE id = ?";
     private static final String SELECT_PENDING_BY_BATCH = SELECT_COLUMNS
             + "WHERE batch_id = ? AND status = 'PENDING' ORDER BY id";
-    private static final String SELECT_BY_STATUS = SELECT_COLUMNS
-            + "WHERE status = ? AND to_user_id = ? ORDER BY id";
     private static final String EXISTS_PENDING_SECRET = "SELECT 1 FROM ownership_transfers "
             + "WHERE secret_id = ? AND status = 'PENDING'";
     private static final String EXISTS_PENDING_BATCH = "SELECT 1 FROM ownership_transfers "
@@ -39,9 +44,16 @@ public class JdbcOwnershipTransferRepository implements OwnershipTransferReposit
             + "JOIN secrets s ON s.id = t.secret_id "
             + "WHERE t.to_user_id = ? AND t.status = 'PENDING' "
             + "ORDER BY t.created_at, t.id";
-    private static final String UPDATE_STATUS = "UPDATE ownership_transfers SET status = ?, responded_at = ? "
+    private static final String SELECT_PENDING_KEY = "SELECT encrypted_key, sender_key_fingerprint "
+            + "FROM ownership_transfers WHERE id = ? AND secret_id = ? AND from_user_id = ? AND to_user_id = ? "
+            + "AND status = 'PENDING' FOR UPDATE";
+    private static final String LOCK_SECRET = "SELECT name FROM secrets WHERE id = ? AND owner_id = ? FOR UPDATE";
+    private static final String SELECT_WRAPPED_KEY = "SELECT encrypted_key FROM secret_keys "
+            + "WHERE secret_id = ? AND user_id = ? FOR UPDATE";
+    private static final String UPDATE_STATUS = "UPDATE ownership_transfers SET status = ?, responded_at = ?, "
+            + "encrypted_key = NULL, sender_key_fingerprint = NULL "
             + "WHERE id = ? AND status = 'PENDING'";
-    private static final String UPDATE_OWNER = "UPDATE secrets SET owner_id = ? WHERE id = ?";
+    private static final String UPDATE_OWNER = "UPDATE secrets SET owner_id = ? WHERE id = ? AND owner_id = ?";
     private static final String DELETE_KEY = "DELETE FROM secret_keys WHERE secret_id = ? AND user_id = ?";
     private static final String INSERT_KEY = "INSERT INTO secret_keys (secret_id, user_id, encrypted_key) "
             + "VALUES (?, ?, ?)";
@@ -54,9 +66,9 @@ public class JdbcOwnershipTransferRepository implements OwnershipTransferReposit
     }
 
     @Override
-    public void createSingle(long secretId, long fromUserId, long toUserId, String wrappedKeyForReceiver) {
+    public void createSingle(long fromUserId, long toUserId, NewTransferItem item) {
         database.inTransaction(connection -> {
-            insertRow(connection, secretId, fromUserId, toUserId, wrappedKeyForReceiver, null);
+            insertRow(connection, fromUserId, toUserId, item, null);
             return null;
         });
     }
@@ -64,8 +76,8 @@ public class JdbcOwnershipTransferRepository implements OwnershipTransferReposit
     @Override
     public void createBatch(String batchId, long fromUserId, long toUserId, List<NewTransferItem> items) {
         database.inTransaction(connection -> {
-            for (NewTransferItem item : items) {
-                insertRow(connection, item.secretId(), fromUserId, toUserId, item.wrappedKeyForReceiver(), batchId);
+            for (NewTransferItem item : items.stream().sorted(Comparator.comparingLong(NewTransferItem::secretId)).toList()) {
+                insertRow(connection, fromUserId, toUserId, item, batchId);
             }
             return null;
         });
@@ -89,20 +101,6 @@ public class JdbcOwnershipTransferRepository implements OwnershipTransferReposit
         try (Connection connection = database.openConnection();
              PreparedStatement statement = connection.prepareStatement(SELECT_PENDING_BY_BATCH)) {
             statement.setString(1, batchId);
-            try (ResultSet rows = statement.executeQuery()) {
-                return readTransfers(rows);
-            }
-        } catch (SQLException e) {
-            throw DatabaseException.failed(e);
-        }
-    }
-
-    @Override
-    public List<OwnershipTransfer> findByStatus(TransferStatus status, long receiverId) {
-        try (Connection connection = database.openConnection();
-             PreparedStatement statement = connection.prepareStatement(SELECT_BY_STATUS)) {
-            statement.setString(1, status.name());
-            statement.setLong(2, receiverId);
             try (ResultSet rows = statement.executeQuery()) {
                 return readTransfers(rows);
             }
@@ -153,13 +151,17 @@ public class JdbcOwnershipTransferRepository implements OwnershipTransferReposit
     @Override
     public void acceptTransfers(List<OwnershipTransfer> transfers, long receiverId, LocalDateTime respondedAt) {
         database.inTransaction(connection -> {
-            for (OwnershipTransfer transfer : transfers) {
-                updateStatus(connection, transfer.id(), TransferStatus.ACCEPTED, respondedAt);
-                updateOwner(connection, transfer.secretId(), receiverId);
+            for (OwnershipTransfer transfer : transfers.stream()
+                    .sorted(Comparator.comparingLong(OwnershipTransfer::secretId)).toList()) {
+                String name = lockOwnedSecret(connection, transfer.secretId(), transfer.fromUserId());
+                String receiverWrappedKey = pendingKey(connection, transfer, receiverId);
+                updateOwner(connection, transfer, receiverId, name);
                 deletePair(connection, DELETE_SHARE, transfer.secretId(), receiverId);
+                deletePair(connection, DELETE_SHARE, transfer.secretId(), transfer.fromUserId());
                 deletePair(connection, DELETE_KEY, transfer.secretId(), receiverId);
                 deletePair(connection, DELETE_KEY, transfer.secretId(), transfer.fromUserId());
-                insertKey(connection, transfer.secretId(), receiverId, transfer.encryptedKey());
+                insertKey(connection, transfer.secretId(), receiverId, receiverWrappedKey);
+                updateStatus(connection, transfer.id(), TransferStatus.ACCEPTED, respondedAt);
             }
             return null;
         });
@@ -199,15 +201,80 @@ public class JdbcOwnershipTransferRepository implements OwnershipTransferReposit
         return result;
     }
 
-    private void insertRow(Connection connection, long secretId, long fromUserId, long toUserId,
-                           String wrappedKey, String batchId) throws SQLException {
+    private void insertRow(Connection connection, long fromUserId, long toUserId, NewTransferItem item,
+                           String batchId) throws SQLException {
+        lockOwnedSecret(connection, item.secretId(), fromUserId);
+        String senderKey = senderWrappedKey(connection, item.secretId(), fromUserId);
+        if (senderKey == null || !senderKey.equals(item.senderWrappedKey())) {
+            throw new VaultException("The secret key changed. Please retry the transfer.");
+        }
         try (PreparedStatement statement = connection.prepareStatement(INSERT)) {
-            statement.setLong(1, secretId);
+            statement.setLong(1, item.secretId());
             statement.setLong(2, fromUserId);
             statement.setLong(3, toUserId);
-            statement.setString(4, wrappedKey);
-            statement.setString(5, batchId);
-            statement.executeUpdate();
+            statement.setString(4, item.wrappedKeyForReceiver());
+            statement.setString(5, fingerprint(senderKey));
+            statement.setString(6, batchId);
+            try {
+                statement.executeUpdate();
+            } catch (SQLException failure) {
+                if (JdbcSupport.isDuplicateKey(failure)) {
+                    throw new VaultException("This secret already has a pending transfer.");
+                }
+                throw failure;
+            }
+        }
+    }
+
+    private String lockOwnedSecret(Connection connection, long secretId, long senderId) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(LOCK_SECRET)) {
+            statement.setLong(1, secretId);
+            statement.setLong(2, senderId);
+            try (ResultSet row = statement.executeQuery()) {
+                if (!row.next()) {
+                    throw new VaultException("The sender no longer owns a secret in this transfer.");
+                }
+                return row.getString("name");
+            }
+        }
+    }
+
+    private String senderWrappedKey(Connection connection, long secretId, long senderId) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(SELECT_WRAPPED_KEY)) {
+            statement.setLong(1, secretId);
+            statement.setLong(2, senderId);
+            try (ResultSet row = statement.executeQuery()) {
+                return row.next() ? row.getString("encrypted_key") : null;
+            }
+        }
+    }
+
+    private String pendingKey(Connection connection, OwnershipTransfer transfer, long receiverId) throws SQLException {
+        String senderKey = senderWrappedKey(connection, transfer.secretId(), transfer.fromUserId());
+        try (PreparedStatement statement = connection.prepareStatement(SELECT_PENDING_KEY)) {
+            statement.setLong(1, transfer.id());
+            statement.setLong(2, transfer.secretId());
+            statement.setLong(3, transfer.fromUserId());
+            statement.setLong(4, receiverId);
+            try (ResultSet row = statement.executeQuery()) {
+                if (!row.next()) {
+                    throw new VaultException("That transfer is no longer pending for this receiver.");
+                }
+                String encryptedKey = row.getString("encrypted_key");
+                if (senderKey == null || encryptedKey == null
+                        || !fingerprint(senderKey).equals(row.getString("sender_key_fingerprint"))) {
+                    throw new VaultException("This transfer's key is out of date. Please reject it and ask the sender to resend it.");
+                }
+                return encryptedKey;
+            }
+        }
+    }
+
+    private String fingerprint(String wrappedKey) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(wrappedKey.getBytes(UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is not available.", e);
         }
     }
 
@@ -218,16 +285,27 @@ public class JdbcOwnershipTransferRepository implements OwnershipTransferReposit
             statement.setObject(2, respondedAt);
             statement.setLong(3, transferId);
             if (statement.executeUpdate() == 0) {
-                throw new IllegalArgumentException("There is no pending transfer with id " + transferId + ".");
+                throw new VaultException("That transfer is no longer pending.");
             }
         }
     }
 
-    private void updateOwner(Connection connection, long secretId, long newOwnerId) throws SQLException {
+    private void updateOwner(Connection connection, OwnershipTransfer transfer, long newOwnerId, String name)
+            throws SQLException {
         try (PreparedStatement statement = connection.prepareStatement(UPDATE_OWNER)) {
             statement.setLong(1, newOwnerId);
-            statement.setLong(2, secretId);
-            statement.executeUpdate();
+            statement.setLong(2, transfer.secretId());
+            statement.setLong(3, transfer.fromUserId());
+            try {
+                if (statement.executeUpdate() == 0) {
+                    throw new VaultException("The sender no longer owns a secret in this transfer.");
+                }
+            } catch (SQLException failure) {
+                if (JdbcSupport.isDuplicateKey(failure)) {
+                    throw new VaultException("You already own a secret named '" + name + "'.");
+                }
+                throw failure;
+            }
         }
     }
 
@@ -262,7 +340,6 @@ public class JdbcOwnershipTransferRepository implements OwnershipTransferReposit
                 row.getLong("secret_id"),
                 row.getLong("from_user_id"),
                 row.getLong("to_user_id"),
-                row.getString("encrypted_key"),
                 TransferStatus.valueOf(row.getString("status")),
                 Optional.ofNullable(row.getString("batch_id")),
                 row.getObject("created_at", LocalDateTime.class),

@@ -80,7 +80,7 @@ public class SecretDetailMenu {
             return;
         }
         services.transfers().transferSecret(session, secret.id(), receiver);
-        io.info("Transfer requested. Waiting for " + receiver + " to accept.");
+        io.info("Transfer requested. Only " + receiver + " can accept or reject it.");
     }
 
     private void delete() {

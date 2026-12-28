@@ -100,6 +100,21 @@ class DefaultTransferServiceTest {
     }
 
     @Test
+    void acceptingATransferPreservesThirdPartyShares() {
+        Session carol = newSession("carol");
+        long secretId = createSecret(alice, "shared-db", "original", false);
+        sharing.share(alice, secretId, "carol");
+        transfers.transferSecret(alice, secretId, "bob");
+        secrets.changeValue(alice, secretId, "updated while pending");
+
+        transfers.accept(bob.user().id(), transfers.pendingForReceiver(bob.user().id()).get(0).id());
+
+        assertEquals("updated while pending", secrets.reveal(bob, secretId));
+        assertEquals("updated while pending", secrets.reveal(carol, secretId));
+        assertTrue(shareRepository.isSharedWith(secretId, carol.user().id()));
+    }
+
+    @Test
     void transferAllMovesAllSecretsInOneAcceptAndRejectsDuplicateBatch() {
         long first = createSecret(alice, "one", "v1", false);
         long second = createSecret(alice, "two", "v2", true);
@@ -165,6 +180,30 @@ class DefaultTransferServiceTest {
 
         List<String> actions = audit.historyFor(bob.user().id()).stream().map(AuditEntry::action).toList();
         assertTrue(actions.contains("TRANSFER_ACCEPTED"));
+    }
+
+    @Test
+    void revokingAShareInvalidatesAPendingTransferUntilItIsRecreated() {
+        Session carol = newSession("carol");
+        long secretId = createSecret(alice, "shared-token", "value", false);
+        sharing.share(alice, secretId, "carol");
+        transfers.transferSecret(alice, secretId, "bob");
+        long receiverId = bob.user().id();
+        long originalTransferId = transfers.pendingForReceiver(receiverId).get(0).id();
+
+        sharing.unshare(alice, secretId, "carol");
+
+        VaultException failure = assertThrows(VaultException.class,
+                () -> transfers.accept(receiverId, originalTransferId));
+        assertTrue(failure.getMessage().contains("key is out of date"));
+        assertEquals(alice.user().id(), secretRepository.findById(secretId).orElseThrow().ownerId());
+
+        transfers.reject(receiverId, originalTransferId);
+        transfers.transferSecret(alice, secretId, "bob");
+        transfers.accept(receiverId, transfers.pendingForReceiver(receiverId).get(0).id());
+
+        assertEquals("value", secrets.reveal(bob, secretId));
+        assertThrows(VaultException.class, () -> secrets.reveal(carol, secretId));
     }
 
     private long createSecret(Session owner, String name, String value, boolean isPrivate) {

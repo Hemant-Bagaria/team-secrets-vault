@@ -43,7 +43,7 @@ class DefaultReportServiceTest {
     private final DefaultSecretService secrets =
             new DefaultSecretService(secretRepository, shareRepository, encryption, asymmetricKeys, audit);
     private final DefaultSharingService sharing =
-            new DefaultSharingService(secretRepository, shareRepository, users, asymmetricKeys, audit);
+            new DefaultSharingService(secretRepository, shareRepository, users, asymmetricKeys, encryption, audit);
     private final DefaultReportService reports =
             new DefaultReportService(secrets, audit, new ExpiryPolicy(), FIXED_CLOCK);
     private final Session alice = newSession("alice");
