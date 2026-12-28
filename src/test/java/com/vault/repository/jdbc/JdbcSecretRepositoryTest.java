@@ -56,10 +56,8 @@ class JdbcSecretRepositoryTest {
 
     @Test
     void createLeavesNothingBehindWhenTheKeyCannotBeStored() {
-        String keyTooLongForTheColumn = "k".repeat(300);
-
         assertThrows(DatabaseException.class,
-                () -> secrets.create(aliceId, encrypted("db", false), keyTooLongForTheColumn));
+                () -> secrets.create(aliceId, encrypted("db", false), null));
 
         assertTrue(secrets.findVisibleTo(aliceId).isEmpty());
     }

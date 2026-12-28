@@ -68,7 +68,7 @@ public class SecretDetailMenu {
 
     private void unshare() {
         String username = io.readLine("Remove access for (username)");
-        services.sharing().unshare(userId(), secret.id(), username);
+        services.sharing().unshare(session, secret.id(), username);
         io.info("Access removed for " + username + ".");
     }
 

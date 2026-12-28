@@ -10,8 +10,11 @@ import com.vault.repository.SecretShareRepository;
 import com.vault.repository.UserRepository;
 import com.vault.service.AsymmetricKeyService;
 import com.vault.service.AuditService;
+import com.vault.service.EncryptionService;
 import com.vault.service.SharingService;
 import java.security.PublicKey;
+import java.util.HashMap;
+import java.util.Map;
 import javax.crypto.SecretKey;
 
 public class DefaultSharingService implements SharingService {
@@ -19,14 +22,16 @@ public class DefaultSharingService implements SharingService {
     private final SecretShareRepository shares;
     private final UserRepository users;
     private final AsymmetricKeyService asymmetricKeys;
+    private final EncryptionService encryption;
     private final AuditService audit;
 
     public DefaultSharingService(SecretRepository secrets, SecretShareRepository shares, UserRepository users,
-                                 AsymmetricKeyService asymmetricKeys, AuditService audit) {
+                                 AsymmetricKeyService asymmetricKeys, EncryptionService encryption, AuditService audit) {
         this.secrets = secrets;
         this.shares = shares;
         this.users = users;
         this.asymmetricKeys = asymmetricKeys;
+        this.encryption = encryption;
         this.audit = audit;
     }
 
@@ -34,6 +39,9 @@ public class DefaultSharingService implements SharingService {
     public void share(Session ownerSession, long secretId, String username) {
         long ownerId = ownerSession.user().id();
         Secret secret = requireOwnedSecret(ownerId, secretId, "share");
+        if (secret.isPrivate()) {
+            throw new VaultException("Private secrets cannot be shared.");
+        }
         UserAccount recipient = requireUser(username);
         if (recipient.id() == ownerId) {
             throw new VaultException("You cannot share a secret with yourself.");
@@ -44,19 +52,34 @@ public class DefaultSharingService implements SharingService {
         SecretKey secretKey = unwrapOwnerSecretKey(ownerSession, secret);
         PublicKey recipientKey = asymmetricKeys.decodePublicKey(recipient.credentials().publicKey());
         String wrappedForRecipient = asymmetricKeys.wrapKey(secretKey, recipientKey);
-        shares.addShare(secretId, recipient.id(), wrappedForRecipient);
+        shares.addShare(secret, recipient.id(), wrappedForRecipient);
         audit.record(ownerId, AuditAction.SECRET_SHARED, secret);
     }
 
     @Override
-    public void unshare(long ownerId, long secretId, String username) {
+    public void unshare(Session ownerSession, long secretId, String username) {
+        long ownerId = ownerSession.user().id();
         Secret secret = requireOwnedSecret(ownerId, secretId, "unshare");
         UserAccount recipient = requireUser(username);
         if (!shares.isSharedWith(secretId, recipient.id())) {
             throw new VaultException("This secret is not shared with " + recipient.username() + ".");
         }
-        shares.removeShare(secretId, recipient.id());
-        audit.record(ownerId, AuditAction.SECRET_UNSHARED, secret);
+        SecretKey previousKey = unwrapOwnerSecretKey(ownerSession, secret);
+        SecretKey newKey = encryption.newSecretKey();
+        String encryptedValue = encryption.encrypt(encryption.decrypt(secret.encryptedValue(), previousKey), newKey);
+        Map<Long, String> wrappedKeys = new HashMap<>();
+        wrappedKeys.put(ownerId, asymmetricKeys.wrapKey(newKey, ownerSession.publicKey()));
+        if (!secret.isPrivate()) {
+            for (long userId : shares.findRecipientIds(secretId)) {
+                if (userId != recipient.id()) {
+                    UserAccount remaining = users.findById(userId)
+                            .orElseThrow(() -> new VaultException("A shared account no longer exists."));
+                    PublicKey publicKey = asymmetricKeys.decodePublicKey(remaining.credentials().publicKey());
+                    wrappedKeys.put(userId, asymmetricKeys.wrapKey(newKey, publicKey));
+                }
+            }
+        }
+        shares.revokeAndRotate(secret, recipient.id(), encryptedValue, wrappedKeys);
     }
 
     private Secret requireOwnedSecret(long userId, long secretId, String action) {

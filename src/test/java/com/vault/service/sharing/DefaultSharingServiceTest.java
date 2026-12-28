@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.vault.exception.EncryptionException;
 import com.vault.exception.VaultException;
 import com.vault.model.AccessLevel;
 import com.vault.model.AuditEntry;
@@ -39,7 +40,7 @@ class DefaultSharingServiceTest {
     private final DefaultSecretService secrets =
             new DefaultSecretService(secretRepository, shareRepository, encryption, asymmetricKeys, audit);
     private final DefaultSharingService sharing =
-            new DefaultSharingService(secretRepository, shareRepository, users, asymmetricKeys, audit);
+            new DefaultSharingService(secretRepository, shareRepository, users, asymmetricKeys, encryption, audit);
     private final Session alice = newSession("alice");
     private final Session bob = newSession("bob");
 
@@ -56,14 +57,14 @@ class DefaultSharingServiceTest {
     }
 
     @Test
-    void sharingAPrivateSecretMakesItVisibleOnlyToTheSharedUser() {
-        Session carol = newSession("carol");
+    void privateSecretsCannotBeShared() {
         long secretId = createSecret(alice, "private-key", "top-secret", true);
 
-        sharing.share(alice, secretId, "bob");
+        VaultException error = assertThrows(VaultException.class, () -> sharing.share(alice, secretId, "bob"));
 
-        assertEquals("top-secret", secrets.reveal(bob, secretId));
-        assertTrue(secrets.listVisible(carol.user().id()).isEmpty());
+        assertEquals("Private secrets cannot be shared.", error.getMessage());
+        assertTrue(secrets.listVisible(bob.user().id()).isEmpty());
+        assertEquals("top-secret", secrets.reveal(alice, secretId));
     }
 
     @Test
@@ -97,31 +98,46 @@ class DefaultSharingServiceTest {
     }
 
     @Test
-    void unshareRemovesShareAndWrappedKeySoUserCannotRevealAnymore() {
+    void unshareRotatesTheKeyAndKeepsAccessForTheOwnerAndRemainingRecipients() {
+        Session carol = newSession("carol");
         long secretId = createSecret(alice, "api-key", "s3cr3t", false);
         sharing.share(alice, secretId, "bob");
 
-        sharing.unshare(alice.user().id(), secretId, "bob");
+        sharing.share(alice, secretId, "carol");
+        String bobWrappedKey = secretRepository.findWrappedKey(secretId, bob.user().id()).orElseThrow();
+        var cachedKey = asymmetricKeys.unwrapKey(bobWrappedKey, bob.privateKey());
+
+        sharing.unshare(alice, secretId, "bob");
 
         assertFalse(shareRepository.isSharedWith(secretId, bob.user().id()));
         assertEquals(Optional.empty(), secretRepository.findWrappedKey(secretId, bob.user().id()));
         assertThrows(VaultException.class, () -> secrets.reveal(bob, secretId));
+        assertEquals("s3cr3t", secrets.reveal(alice, secretId));
+        assertEquals("s3cr3t", secrets.reveal(carol, secretId));
+        String rotatedCiphertext = secretRepository.findById(secretId).orElseThrow().encryptedValue();
+        assertThrows(EncryptionException.class, () -> encryption.decrypt(rotatedCiphertext, cachedKey));
+
+        secrets.changeValue(alice, secretId, "new secret value");
+
+        assertEquals("new secret value", secrets.reveal(carol, secretId));
+        String laterCiphertext = secretRepository.findById(secretId).orElseThrow().encryptedValue();
+        assertThrows(EncryptionException.class, () -> encryption.decrypt(laterCiphertext, cachedKey));
     }
 
     @Test
     void unshareRejectsNonSharedUserAndNonOwner() {
         long secretId = createSecret(alice, "api-key", "s3cr3t", false);
 
-        assertThrows(VaultException.class, () -> sharing.unshare(alice.user().id(), secretId, "bob"));
+        assertThrows(VaultException.class, () -> sharing.unshare(alice, secretId, "bob"));
         sharing.share(alice, secretId, "bob");
-        assertThrows(VaultException.class, () -> sharing.unshare(bob.user().id(), secretId, "bob"));
+        assertThrows(VaultException.class, () -> sharing.unshare(bob, secretId, "bob"));
     }
 
     @Test
     void shareAndUnshareAreWrittenToAuditLog() {
         long secretId = createSecret(alice, "api-key", "s3cr3t", false);
         sharing.share(alice, secretId, "bob");
-        sharing.unshare(alice.user().id(), secretId, "bob");
+        sharing.unshare(alice, secretId, "bob");
 
         List<String> actions = audit.historyFor(alice.user().id()).stream().map(AuditEntry::action).toList();
 

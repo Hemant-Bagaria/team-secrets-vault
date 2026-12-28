@@ -50,7 +50,7 @@ public class MainMenu {
         }
         menu.addOption("Add new secret", this::addSecret);
         if (services.requests().isAvailable() || services.transfers().isAvailable()) {
-            menu.addOption("Pending requests for me", () -> new PendingMenu(io, services, session.user()).run());
+            menu.addOption("Pending requests for me", () -> new PendingMenu(io, services, session).run());
         }
         if (services.transfers().isAvailable()) {
             menu.addOption("Transfer all my secrets", this::transferAllSecrets);

@@ -48,14 +48,18 @@ CREATE TABLE IF NOT EXISTS secret_shares (
     FOREIGN KEY (user_id) REFERENCES users(id)
 );
 
+-- Existing databases must resolve duplicate pending requests before adding the generated column and unique key:
+-- ALTER TABLE access_requests ADD COLUMN pending_requester_id BIGINT GENERATED ALWAYS AS (CASE WHEN status = 'PENDING' THEN requester_id ELSE NULL END), ADD UNIQUE KEY uq_pending_request (secret_id, pending_requester_id);
 CREATE TABLE IF NOT EXISTS access_requests (
     id           BIGINT       AUTO_INCREMENT PRIMARY KEY,
     secret_id    BIGINT       NOT NULL,
     requester_id BIGINT       NOT NULL,
     reason       VARCHAR(500) NOT NULL,
     status       VARCHAR(20)  NOT NULL DEFAULT 'PENDING',
+    pending_requester_id BIGINT GENERATED ALWAYS AS (CASE WHEN status = 'PENDING' THEN requester_id ELSE NULL END),
     created_at   TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
     decided_at   DATETIME(3)  NULL,
+    UNIQUE KEY uq_pending_request (secret_id, pending_requester_id),
     FOREIGN KEY (secret_id) REFERENCES secrets(id) ON DELETE CASCADE,
     FOREIGN KEY (requester_id) REFERENCES users(id)
 );

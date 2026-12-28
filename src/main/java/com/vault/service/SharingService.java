@@ -9,5 +9,5 @@ public interface SharingService {
 
     void share(Session ownerSession, long secretId, String username);
 
-    void unshare(long ownerId, long secretId, String username);
+    void unshare(Session ownerSession, long secretId, String username);
 }

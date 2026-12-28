@@ -1,11 +1,15 @@
 package com.vault.repository;
 
+import com.vault.model.Secret;
+import java.util.Map;
 import java.util.Set;
 
 public interface SecretShareRepository {
-    void addShare(long secretId, long userId, String wrappedKey);
+    void addShare(Secret secret, long userId, String wrappedKey);
 
-    void removeShare(long secretId, long userId);
+    void revokeAndRotate(Secret secret, long revokedUserId, String encryptedValue, Map<Long, String> wrappedKeys);
+
+    Set<Long> findRecipientIds(long secretId);
 
     boolean isSharedWith(long secretId, long userId);
 

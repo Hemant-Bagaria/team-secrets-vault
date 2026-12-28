@@ -1,9 +1,11 @@
 package com.vault.repository.jdbc;
 
 import com.vault.exception.DatabaseException;
+import com.vault.exception.VaultException;
 import com.vault.model.AccessRequest;
 import com.vault.model.PendingRequestView;
 import com.vault.model.RequestStatus;
+import com.vault.model.Secret;
 import com.vault.repository.AccessRequestRepository;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -31,9 +33,6 @@ public class JdbcAccessRequestRepository implements AccessRequestRepository {
             + "ORDER BY r.created_at, r.id";
     private static final String UPDATE_DECISION = "UPDATE access_requests SET status = ?, decided_at = ? "
             + "WHERE id = ? AND status = 'PENDING'";
-    private static final String INSERT_SHARE = "INSERT INTO secret_shares (secret_id, user_id) VALUES (?, ?)";
-    private static final String INSERT_KEY = "INSERT INTO secret_keys (secret_id, user_id, encrypted_key) "
-            + "VALUES (?, ?, ?)";
 
     private final Database database;
 
@@ -48,7 +47,14 @@ public class JdbcAccessRequestRepository implements AccessRequestRepository {
                 statement.setLong(1, secretId);
                 statement.setLong(2, requesterId);
                 statement.setString(3, reason);
-                statement.executeUpdate();
+                try {
+                    statement.executeUpdate();
+                } catch (SQLException failure) {
+                    if (JdbcSupport.isDuplicateKey(failure)) {
+                        throw new VaultException("You already have a pending request for this secret.");
+                    }
+                    throw failure;
+                }
                 return JdbcSupport.generatedId(statement);
             }
         });
@@ -113,12 +119,12 @@ public class JdbcAccessRequestRepository implements AccessRequestRepository {
     }
 
     @Override
-    public void approveAndShare(long requestId, long secretId, long requesterId, String wrappedKey,
+    public void approveAndShare(long requestId, Secret secret, long requesterId, String wrappedKey,
                                 LocalDateTime decidedAt) {
         database.inTransaction(connection -> {
+            JdbcSupport.lockCurrentSecret(connection, secret);
             updateDecision(connection, requestId, RequestStatus.APPROVED, decidedAt);
-            insertPair(connection, INSERT_SHARE, secretId, requesterId);
-            insertKey(connection, secretId, requesterId, wrappedKey);
+            JdbcSecretShareRepository.insertShareAndKey(connection, secret.id(), requesterId, wrappedKey);
             return null;
         });
     }
@@ -132,23 +138,6 @@ public class JdbcAccessRequestRepository implements AccessRequestRepository {
             if (statement.executeUpdate() == 0) {
                 throw new IllegalArgumentException("There is no pending access request with id " + requestId + ".");
             }
-        }
-    }
-
-    private void insertPair(Connection connection, String sql, long secretId, long userId) throws SQLException {
-        try (PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setLong(1, secretId);
-            statement.setLong(2, userId);
-            statement.executeUpdate();
-        }
-    }
-
-    private void insertKey(Connection connection, long secretId, long userId, String wrappedKey) throws SQLException {
-        try (PreparedStatement statement = connection.prepareStatement(INSERT_KEY)) {
-            statement.setLong(1, secretId);
-            statement.setLong(2, userId);
-            statement.setString(3, wrappedKey);
-            statement.executeUpdate();
         }
     }
 

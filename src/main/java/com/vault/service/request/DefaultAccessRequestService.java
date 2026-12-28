@@ -80,6 +80,9 @@ public class DefaultAccessRequestService implements AccessRequestService {
         long ownerId = ownerSession.user().id();
         AccessRequest request = requirePendingRequest(requestId);
         Secret secret = requireOwnedSecret(ownerId, request.secretId(), "approve requests for");
+        if (secret.isPrivate()) {
+            throw new VaultException("Private secrets cannot be shared.");
+        }
         if (shares.isSharedWith(secret.id(), request.requesterId())) {
             throw new VaultException("The requester already has access to this secret.");
         }
@@ -88,7 +91,7 @@ public class DefaultAccessRequestService implements AccessRequestService {
         SecretKey secretKey = unwrapOwnerSecretKey(ownerSession, secret);
         PublicKey requesterKey = asymmetricKeys.decodePublicKey(requester.credentials().publicKey());
         String wrappedForRequester = asymmetricKeys.wrapKey(secretKey, requesterKey);
-        requests.approveAndShare(requestId, secret.id(), requester.id(), wrappedForRequester, now());
+        requests.approveAndShare(requestId, secret, requester.id(), wrappedForRequester, now());
         audit.record(ownerId, AuditAction.ACCESS_APPROVED, secret);
     }
 

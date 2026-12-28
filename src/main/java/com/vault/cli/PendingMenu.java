@@ -98,12 +98,12 @@ public class PendingMenu {
 
     private void approve(PendingRequestView request) {
         services.requests().approve(session, request.id());
-        io.info("Access approved. " + request.requesterName() + " will be told on their next login.");
+        io.info("Access approved.");
     }
 
     private void reject(PendingRequestView request) {
         services.requests().reject(userId(), request.id());
-        io.info("Request rejected. " + request.requesterName() + " will be told on their next login.");
+        io.info("Request rejected.");
     }
 
     private void accept(PendingTransferView transfer) {

@@ -88,6 +88,9 @@ public class DefaultSecretService implements SecretService {
     @Override
     public String reveal(Session session, long secretId) {
         Secret secret = requireSecret(secretId);
+        if (secret.isPrivate() && secret.ownerId() != session.user().id()) {
+            throw new VaultException("You do not have access to this secret.");
+        }
         SecretKey secretKey = openSecretKey(session, secret);
         String value = encryption.decrypt(secret.encryptedValue(), secretKey);
         audit.record(session.user().id(), AuditAction.SECRET_REVEALED, secret);

@@ -59,7 +59,7 @@ public final class AppConfig {
         return new Services(
                 createAuthService(users, encryption, keys, passwordHasher, asymmetricKeys),
                 new DefaultSecretService(secrets, shares, encryption, asymmetricKeys, audit),
-                new DefaultSharingService(secrets, shares, users, asymmetricKeys, audit),
+                new DefaultSharingService(secrets, shares, users, asymmetricKeys, encryption, audit),
                 new DefaultAccessRequestService(requests, secrets, shares, users, asymmetricKeys, audit),
                 new UnimplementedTransferService(),
                 new UnimplementedNotificationService(),

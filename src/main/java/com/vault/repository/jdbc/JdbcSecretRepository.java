@@ -25,9 +25,7 @@ public class JdbcSecretRepository implements SecretRepository {
             + "FROM secrets WHERE id = ?";
     private static final String SELECT_VISIBLE = "SELECT s.id, s.name, s.owner_id, u.username AS owner_name, "
             + "s.expires_at FROM secrets s JOIN users u ON u.id = s.owner_id "
-            + "WHERE s.is_private = FALSE OR s.owner_id = ? "
-            + "OR EXISTS (SELECT 1 FROM secret_shares sh WHERE sh.secret_id = s.id AND sh.user_id = ?) "
-            + "ORDER BY s.name";
+            + "WHERE s.is_private = FALSE OR s.owner_id = ? ORDER BY s.name";
     private static final String NAME_EXISTS = "SELECT 1 FROM secrets WHERE owner_id = ? AND LOWER(name) = LOWER(?)";
     private static final String SELECT_KEY = "SELECT encrypted_key FROM secret_keys WHERE secret_id = ? "
             + "AND user_id = ?";
@@ -70,7 +68,6 @@ public class JdbcSecretRepository implements SecretRepository {
         try (Connection connection = database.openConnection();
              PreparedStatement statement = connection.prepareStatement(SELECT_VISIBLE)) {
             statement.setLong(1, userId);
-            statement.setLong(2, userId);
             try (ResultSet rows = statement.executeQuery()) {
                 List<SecretListing> listings = new ArrayList<>();
                 while (rows.next()) {
@@ -114,6 +111,7 @@ public class JdbcSecretRepository implements SecretRepository {
     @Override
     public void updateValue(Secret secret, String encryptedValue) {
         database.inTransaction(connection -> {
+            JdbcSupport.lockCurrentSecret(connection, secret);
             try (PreparedStatement statement = connection.prepareStatement(UPDATE_VALUE)) {
                 statement.setString(1, encryptedValue);
                 statement.setLong(2, secret.id());
