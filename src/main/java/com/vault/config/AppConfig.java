@@ -1,5 +1,8 @@
 package com.vault.config;
 
+import com.vault.service.crypto.AesGcmEncryptionService;
+import com.vault.service.crypto.Pbkdf2KeyManagementService;
+import com.vault.service.crypto.Pbkdf2PasswordHasher;
 import com.vault.service.placeholder.DevelopmentAuthService;
 import com.vault.service.placeholder.UnimplementedAccessRequestService;
 import com.vault.service.placeholder.UnimplementedAuditService;
@@ -20,6 +23,9 @@ public final class AppConfig {
                 new UnimplementedAccessRequestService(),
                 new UnimplementedTransferService(),
                 new UnimplementedNotificationService(),
-                new UnimplementedAuditService());
+                new UnimplementedAuditService(),
+                new AesGcmEncryptionService(),
+                new Pbkdf2KeyManagementService(),
+                new Pbkdf2PasswordHasher());
     }
 }
