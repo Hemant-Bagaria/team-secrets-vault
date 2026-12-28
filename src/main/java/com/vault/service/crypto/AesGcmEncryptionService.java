@@ -3,6 +3,7 @@ package com.vault.service.crypto;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.vault.exception.EncryptionException;
+import com.vault.exception.VaultException;
 import com.vault.service.EncryptionService;
 import java.nio.ByteBuffer;
 import java.security.GeneralSecurityException;
@@ -37,24 +38,57 @@ public class AesGcmEncryptionService implements EncryptionService {
 
     @Override
     public String encrypt(String plainText, SecretKey key) {
-        return toBase64(encryptBytes(plainText.getBytes(UTF_8), key));
+        requireInput(plainText, key);
+        byte[] plainBytes = plainText.getBytes(UTF_8);
+        try {
+            return toBase64(encryptBytes(plainBytes, key));
+        } finally {
+            Arrays.fill(plainBytes, (byte) 0);
+        }
     }
 
     @Override
     public String decrypt(String encryptedText, SecretKey key) {
+        requireInput(encryptedText, key);
         byte[] plainBytes = decryptBytes(fromBase64(encryptedText), key);
-        return new String(plainBytes, UTF_8);
+        try {
+            return new String(plainBytes, UTF_8);
+        } finally {
+            Arrays.fill(plainBytes, (byte) 0);
+        }
     }
 
     @Override
     public String wrapKey(SecretKey keyToProtect, SecretKey wrappingKey) {
-        return toBase64(encryptBytes(keyToProtect.getEncoded(), wrappingKey));
+        if (keyToProtect == null || wrappingKey == null) {
+            throw new VaultException("Both keys are required to wrap a key.");
+        }
+        byte[] keyBytes = keyToProtect.getEncoded();
+        if (keyBytes == null) {
+            throw new VaultException("The key to wrap must be exportable.");
+        }
+        try {
+            return toBase64(encryptBytes(keyBytes, wrappingKey));
+        } finally {
+            Arrays.fill(keyBytes, (byte) 0);
+        }
     }
 
     @Override
     public SecretKey unwrapKey(String wrappedKey, SecretKey wrappingKey) {
+        requireInput(wrappedKey, wrappingKey);
         byte[] keyBytes = decryptBytes(fromBase64(wrappedKey), wrappingKey);
-        return new SecretKeySpec(keyBytes, KEY_ALGORITHM);
+        try {
+            return new SecretKeySpec(keyBytes, KEY_ALGORITHM);
+        } finally {
+            Arrays.fill(keyBytes, (byte) 0);
+        }
+    }
+
+    private void requireInput(String text, SecretKey key) {
+        if (text == null || key == null) {
+            throw new VaultException("Text and a key are required.");
+        }
     }
 
     private byte[] encryptBytes(byte[] plainBytes, SecretKey key) {

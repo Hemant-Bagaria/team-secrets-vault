@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.vault.exception.EncryptionException;
+import com.vault.exception.VaultException;
 import java.util.Arrays;
 import java.util.Base64;
 import javax.crypto.SecretKey;
@@ -32,6 +33,16 @@ class AesGcmEncryptionServiceTest {
         String encrypted = encryption.encrypt("db-password-123", key);
 
         assertEquals("db-password-123", encryption.decrypt(encrypted, key));
+    }
+
+    @Test
+    void encryptAndDecryptRequireTextAndAKey() {
+        String encrypted = encryption.encrypt("value", key);
+
+        assertThrows(VaultException.class, () -> encryption.encrypt(null, key));
+        assertThrows(VaultException.class, () -> encryption.encrypt("value", null));
+        assertThrows(VaultException.class, () -> encryption.decrypt(null, key));
+        assertThrows(VaultException.class, () -> encryption.decrypt(encrypted, null));
     }
 
     @Test

@@ -1,6 +1,8 @@
 package com.vault.service.crypto;
 
+import com.vault.exception.VaultException;
 import com.vault.service.KeyManagementService;
+import java.util.Arrays;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
 
@@ -19,6 +21,9 @@ public class Pbkdf2KeyManagementService implements KeyManagementService {
     }
 
     public Pbkdf2KeyManagementService(int iterations) {
+        if (iterations < 1) {
+            throw new IllegalArgumentException("Key derivation iterations must be positive.");
+        }
         this.iterations = iterations;
     }
 
@@ -29,7 +34,18 @@ public class Pbkdf2KeyManagementService implements KeyManagementService {
 
     @Override
     public SecretKey deriveWrappingKey(String passphrase, byte[] salt) {
-        return new SecretKeySpec(Pbkdf2.derive(passphrase, salt, iterations), KEY_ALGORITHM);
+        if (passphrase == null) {
+            throw new VaultException("A passphrase is required to derive a wrapping key.");
+        }
+        if (salt == null || salt.length < SALT_BYTES) {
+            throw new VaultException("A wrapping key salt must be at least " + SALT_BYTES + " bytes.");
+        }
+        byte[] keyBytes = Pbkdf2.derive(passphrase, salt, iterations);
+        try {
+            return new SecretKeySpec(keyBytes, KEY_ALGORITHM);
+        } finally {
+            Arrays.fill(keyBytes, (byte) 0);
+        }
     }
 
     @Override

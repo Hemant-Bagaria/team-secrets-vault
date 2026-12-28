@@ -5,10 +5,11 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.Base64;
 import org.junit.jupiter.api.Test;
 
 class Pbkdf2PasswordHasherTest {
-    private final Pbkdf2PasswordHasher hasher = new Pbkdf2PasswordHasher(FastPbkdf2.ITERATIONS);
+    private final Pbkdf2PasswordHasher hasher = new Pbkdf2PasswordHasher();
 
     @Test
     void matchesTheOriginalPassword() {
@@ -36,23 +37,51 @@ class Pbkdf2PasswordHasherTest {
 
     @Test
     void matchesUsesTheIterationCountKeptInTheStoredHash() {
-        String storedHash = new Pbkdf2PasswordHasher(FastPbkdf2.ITERATIONS * 2).hash("pw");
+        String storedHash = new Pbkdf2PasswordHasher(Pbkdf2.RECOMMENDED_ITERATIONS + 1).hash("pw");
 
         assertTrue(hasher.matches("pw", storedHash));
     }
 
     @Test
     void matchesRejectsAStoredHashWithTheWrongNumberOfParts() {
-        assertThrows(IllegalArgumentException.class, () -> hasher.matches("pw", "1000$onlyTwoParts"));
+        assertFalse(hasher.matches("pw", "600000$onlyTwoParts"));
     }
 
     @Test
     void matchesRejectsAStoredHashThatIsNotBase64() {
-        assertThrows(IllegalArgumentException.class, () -> hasher.matches("pw", "1000$%%%$%%%"));
+        assertFalse(hasher.matches("pw", "600000$%%%$%%%"));
     }
 
     @Test
     void matchesRejectsAStoredHashWithoutANumericIterationCount() {
-        assertThrows(IllegalArgumentException.class, () -> hasher.matches("pw", "many$AAAA$AAAA"));
+        assertFalse(hasher.matches("pw", "many$AAAA$AAAA"));
+    }
+
+    @Test
+    void matchesRejectsMissingStoredHash() {
+        assertFalse(hasher.matches("pw", null));
+    }
+
+    @Test
+    void matchesRejectsEvenACorrectHashWithTooFewIterations() {
+        assertFalse(hasher.matches("pw", storedHashAt(1)));
+    }
+
+    @Test
+    void matchesRejectsEvenACorrectHashAboveTheIterationLimit() {
+        assertFalse(hasher.matches("pw", storedHashAt(2_000_001)));
+    }
+
+    @Test
+    void rejectsNonPositiveIterationConfiguration() {
+        assertThrows(IllegalArgumentException.class, () -> new Pbkdf2PasswordHasher(0));
+        assertThrows(IllegalArgumentException.class, () -> new Pbkdf2PasswordHasher(-1));
+    }
+
+    private String storedHashAt(int iterations) {
+        byte[] salt = new byte[16];
+        Base64.Encoder encoder = Base64.getEncoder();
+        return iterations + "$" + encoder.encodeToString(salt) + "$"
+                + encoder.encodeToString(Pbkdf2.derive("pw", salt, iterations));
     }
 }

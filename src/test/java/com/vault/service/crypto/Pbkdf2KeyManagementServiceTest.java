@@ -4,8 +4,10 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.vault.exception.VaultException;
 import java.util.Arrays;
 import javax.crypto.SecretKey;
 import org.junit.jupiter.api.Test;
@@ -66,5 +68,26 @@ class Pbkdf2KeyManagementServiceTest {
     @Test
     void recoveryKeyIsDifferentEachTime() {
         assertNotEquals(keys.newRecoveryKey(), keys.newRecoveryKey());
+    }
+
+    @Test
+    void defaultCryptoServicesUseTheRecommendedCost() {
+        assertEquals(600_000, Pbkdf2.RECOMMENDED_ITERATIONS);
+        assertTrue(new Pbkdf2PasswordHasher().hash("pw").startsWith(Pbkdf2.RECOMMENDED_ITERATIONS + "$"));
+        assertArrayEquals(Pbkdf2.derive("pw", salt, Pbkdf2.RECOMMENDED_ITERATIONS),
+                new Pbkdf2KeyManagementService().deriveWrappingKey("pw", salt).getEncoded());
+    }
+
+    @Test
+    void rejectsNonPositiveIterationConfiguration() {
+        assertThrows(IllegalArgumentException.class, () -> new Pbkdf2KeyManagementService(0));
+        assertThrows(IllegalArgumentException.class, () -> new Pbkdf2KeyManagementService(-1));
+    }
+
+    @Test
+    void requiresPassphraseAndSaltOfAtLeastSixteenBytes() {
+        assertThrows(VaultException.class, () -> keys.deriveWrappingKey(null, salt));
+        assertThrows(VaultException.class, () -> keys.deriveWrappingKey("pw", null));
+        assertThrows(VaultException.class, () -> keys.deriveWrappingKey("pw", new byte[15]));
     }
 }
