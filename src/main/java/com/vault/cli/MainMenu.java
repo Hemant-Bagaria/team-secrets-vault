@@ -4,7 +4,7 @@ import com.vault.config.Services;
 import com.vault.exception.VaultException;
 import com.vault.model.AuditEntry;
 import com.vault.model.NewSecret;
-import com.vault.model.User;
+import com.vault.model.Session;
 import com.vault.service.SecretService;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
@@ -17,14 +17,14 @@ public class MainMenu {
 
     private final ConsoleIO io;
     private final Services services;
-    private final User user;
+    private final Session session;
     private final SecretBrowser browser;
 
-    public MainMenu(ConsoleIO io, Services services, User user) {
+    public MainMenu(ConsoleIO io, Services services, Session session) {
         this.io = io;
         this.services = services;
-        this.user = user;
-        this.browser = new SecretBrowser(io, services, user);
+        this.session = session;
+        this.browser = new SecretBrowser(io, services, session.user());
     }
 
     public void run() {
@@ -34,8 +34,8 @@ public class MainMenu {
 
     private Menu buildMenu() {
         SecretService secrets = services.secrets();
-        long userId = user.id();
-        return new Menu("Main menu (" + user.username() + ")", "Logout")
+        long userId = session.user().id();
+        return new Menu("Main menu (" + session.user().username() + ")", "Logout")
                 .addOption("View all secrets",
                         () -> browser.show("All secrets", secrets.listVisible(userId)))
                 .addOption("View my secrets",
@@ -45,13 +45,13 @@ public class MainMenu {
                 .addOption("Request access",
                         () -> browser.show("Secrets you can request access to", secrets.listRequestable(userId)))
                 .addOption("Add new secret", this::addSecret)
-                .addOption("Pending requests for me", () -> new PendingMenu(io, services, user).run())
+                .addOption("Pending requests for me", () -> new PendingMenu(io, services, session.user()).run())
                 .addOption("Transfer all my secrets", this::transferAllSecrets)
                 .addOption("Audit log", this::showAuditLog);
     }
 
     private void showLoginSummary() {
-        List<String> lines = services.notifications().loginSummary(user.id());
+        List<String> lines = services.notifications().loginSummary(session.user().id());
         if (lines.isEmpty()) {
             return;
         }
@@ -70,7 +70,7 @@ public class MainMenu {
         }
         Optional<LocalDate> expiresAt = io.readOptionalDate("Expiry date");
         boolean isPrivate = io.confirm("Private (owner only)?");
-        services.secrets().createSecret(user.id(), new NewSecret(name, value, expiresAt, isPrivate));
+        services.secrets().createSecret(session.user().id(), new NewSecret(name, value, expiresAt, isPrivate));
         io.info("Secret '" + name + "' saved.");
     }
 
@@ -81,12 +81,12 @@ public class MainMenu {
             io.info("Cancelled.");
             return;
         }
-        services.transfers().transferAllSecrets(user.id(), receiver);
+        services.transfers().transferAllSecrets(session.user().id(), receiver);
         io.info("Transfer requested. You stay the owner until " + receiver + " accepts.");
     }
 
     private void showAuditLog() {
-        List<AuditEntry> entries = services.audit().historyFor(user.id());
+        List<AuditEntry> entries = services.audit().historyFor(session.user().id());
         io.header("Audit log");
         if (entries.isEmpty()) {
             io.info("No activity recorded yet.");

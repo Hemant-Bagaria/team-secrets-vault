@@ -1,11 +1,12 @@
 package com.vault.service.auth;
 
-import com.vault.exception.VaultException;
 import com.vault.model.LoginState;
 import com.vault.model.UserAccount;
 import com.vault.repository.UserRepository;
 
 public class LoginLockService {
+    private static final System.Logger LOGGER = System.getLogger(LoginLockService.class.getName());
+
     private final UserRepository users;
     private final LoginLockPolicy policy;
 
@@ -14,12 +15,14 @@ public class LoginLockService {
         this.policy = policy;
     }
 
-    public void ensureNotLocked(UserAccount account) {
+    public boolean isLocked(UserAccount account) {
         LoginState state = account.loginState();
-        if (policy.isLocked(state)) {
-            throw new VaultException("This account is locked after too many failed logins. Try again in "
-                    + policy.minutesUntilUnlock(state) + " minute(s).");
+        boolean locked = policy.isLocked(state);
+        if (locked) {
+            LOGGER.log(System.Logger.Level.DEBUG, "Login denied because account {0} is locked after failed attempts.",
+                    account.id());
         }
+        return locked;
     }
 
     public void recordFailure(UserAccount account) {

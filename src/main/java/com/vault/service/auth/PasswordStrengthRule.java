@@ -8,7 +8,7 @@ public final class PasswordStrengthRule {
     private PasswordStrengthRule() { }
 
     public static void check(String masterPassword) {
-        if (masterPassword.length() < MINIMUM_LENGTH) {
+        if (masterPassword == null || masterPassword.length() < MINIMUM_LENGTH) {
             throw new VaultException("The master password must be at least " + MINIMUM_LENGTH + " characters long.");
         }
         if (!containsLetter(masterPassword) || !containsDigit(masterPassword)) {

@@ -1,5 +1,6 @@
 package com.vault.repository;
 
+import com.vault.exception.VaultException;
 import com.vault.model.LoginState;
 import com.vault.model.StoredCredentials;
 import com.vault.model.UserAccount;
@@ -13,7 +14,7 @@ public class InMemoryUserRepository implements UserRepository {
     private long lastId;
 
     @Override
-    public Optional<UserAccount> findByUsername(String username) {
+    public synchronized Optional<UserAccount> findByUsername(String username) {
         return accountsById.values().stream()
                 .filter(account -> account.username().equalsIgnoreCase(username))
                 .findFirst();
@@ -25,14 +26,17 @@ public class InMemoryUserRepository implements UserRepository {
     }
 
     @Override
-    public UserAccount create(String username, StoredCredentials credentials) {
+    public synchronized UserAccount create(String username, StoredCredentials credentials) {
+        if (existsByUsername(username)) {
+            throw new VaultException("That username is already taken.");
+        }
         UserAccount account = new UserAccount(++lastId, username, credentials, LoginState.clear());
         accountsById.put(account.id(), account);
         return account;
     }
 
     @Override
-    public void saveLoginState(long userId, LoginState loginState) {
+    public synchronized void saveLoginState(long userId, LoginState loginState) {
         UserAccount account = accountsById.get(userId);
         if (account == null) {
             throw new IllegalArgumentException("There is no user with id " + userId + ".");

@@ -1,10 +1,12 @@
 package com.vault.service.auth;
 
+import com.vault.exception.VaultException;
 import com.vault.model.StoredCredentials;
 import com.vault.service.EncryptionService;
 import com.vault.service.KeyManagementService;
 import com.vault.service.PasswordHasher;
 import java.util.Base64;
+import java.util.regex.Pattern;
 import javax.crypto.SecretKey;
 
 public class AccountCredentials {
@@ -33,6 +35,24 @@ public class AccountCredentials {
 
     public boolean matches(String masterPassword, StoredCredentials stored) {
         return hasher.matches(masterPassword, stored.passwordHash());
+    }
+
+    public SecretKey masterKey(String masterPassword, StoredCredentials stored) {
+        return keys.deriveWrappingKey(masterPassword, Base64.getDecoder().decode(stored.keyMaterial()));
+    }
+
+    public SecretKey recoverMasterKey(String recoveryKey, StoredCredentials stored) {
+        String recoveryData = stored.recoveryData();
+        if (recoveryData == null) {
+            throw new VaultException("The stored recovery data is missing.");
+        }
+        String[] parts = recoveryData.split(Pattern.quote(RECOVERY_DATA_SEPARATOR), 3);
+        if (parts.length != 2) {
+            throw new VaultException("The stored recovery data is invalid.");
+        }
+        byte[] recoverySalt = Base64.getDecoder().decode(parts[0]);
+        SecretKey recoveryWrappingKey = keys.deriveWrappingKey(recoveryKey, recoverySalt);
+        return encryption.unwrapKey(parts[1], recoveryWrappingKey);
     }
 
     private String recoveryDataFor(SecretKey masterKey, String recoveryKey) {

@@ -1,12 +1,15 @@
 package com.vault.service.auth;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.vault.exception.VaultException;
 import com.vault.repository.InMemoryUserRepository;
+import com.vault.service.AuthService;
 import java.time.Duration;
+import java.util.Base64;
 import org.junit.jupiter.api.Test;
 
 class DefaultAuthServiceTest {
@@ -14,7 +17,7 @@ class DefaultAuthServiceTest {
 
     private final MutableClock clock = new MutableClock();
     private final InMemoryUserRepository users = new InMemoryUserRepository();
-    private final DefaultAuthService auth = new DefaultAuthService(
+    private final AuthService auth = new DefaultAuthService(
             users,
             FastCrypto.accountCredentials(),
             new LoginLockService(users, new LoginLockPolicy(clock)));
@@ -30,6 +33,11 @@ class DefaultAuthServiceTest {
     }
 
     @Test
+    void registerRejectsANullPassword() {
+        assertThrows(VaultException.class, () -> auth.register("alice", null));
+    }
+
+    @Test
     void registerRejectsAnEmptyUsername() {
         assertThrows(VaultException.class, () -> auth.register("   ", PASSWORD));
     }
@@ -37,6 +45,12 @@ class DefaultAuthServiceTest {
     @Test
     void registerRejectsAUsernameThatIsTooLong() {
         assertThrows(VaultException.class, () -> auth.register("a".repeat(51), PASSWORD));
+    }
+
+    @Test
+    void registerRejectsEmbeddedSpacesAndUnsupportedSymbols() {
+        assertThrows(VaultException.class, () -> auth.register("alice smith", PASSWORD));
+        assertThrows(VaultException.class, () -> auth.register("alice@vault", PASSWORD));
     }
 
     @Test
@@ -50,14 +64,42 @@ class DefaultAuthServiceTest {
     void loginReturnsTheRegisteredUser() {
         auth.register("alice", PASSWORD);
 
-        assertEquals("alice", auth.login("alice", PASSWORD).username());
+        assertEquals("alice", auth.login("alice", PASSWORD).user().username());
     }
 
     @Test
     void loginIgnoresSpacesAroundTheUsername() {
         auth.register("alice", PASSWORD);
 
-        assertEquals("alice", auth.login("  alice ", PASSWORD).username());
+        assertEquals("alice", auth.login("  alice ", PASSWORD).user().username());
+    }
+
+    @Test
+    void loginRebuildsTheMasterKeyFromTheStoredSalt() {
+        auth.register("alice", PASSWORD);
+        byte[] salt = Base64.getDecoder().decode(users.findByUsername("alice").orElseThrow().credentials().keyMaterial());
+        var expected = FastCrypto.keyManagement().deriveWrappingKey(PASSWORD, salt);
+
+        assertArrayEquals(expected.getEncoded(), auth.login("alice", PASSWORD).masterKey().getEncoded());
+    }
+
+    @Test
+    void signupRecoveryKeyRebuildsTheSameMasterKeyAsLogin() {
+        String recoveryKey = auth.register("alice", PASSWORD);
+        var session = auth.login("alice", PASSWORD);
+
+        assertArrayEquals(session.masterKey().getEncoded(),
+                auth.recoverMasterKey("alice", recoveryKey).getEncoded());
+    }
+
+    @Test
+    void wrongRecoveryKeyFails() {
+        auth.register("alice", PASSWORD);
+        String otherRecoveryKey = auth.register("bob", PASSWORD);
+
+        VaultException error = assertThrows(VaultException.class, () -> auth.recoverMasterKey("alice", otherRecoveryKey));
+
+        assertEquals("Invalid username or recovery key.", error.getMessage());
     }
 
     @Test
@@ -83,17 +125,8 @@ class DefaultAuthServiceTest {
 
         VaultException error = assertThrows(VaultException.class, () -> auth.login("alice", PASSWORD));
 
-        assertTrue(error.getMessage().contains("locked"));
-    }
-
-    @Test
-    void lockedMessageSaysHowLongToWait() {
-        auth.register("alice", PASSWORD);
-        failLogins(5);
-
-        VaultException error = assertThrows(VaultException.class, () -> auth.login("alice", PASSWORD));
-
-        assertTrue(error.getMessage().contains("5 minute"));
+        assertTrue(users.findByUsername("alice").orElseThrow().loginState().lockedUntil().isPresent());
+        assertEquals("Invalid username or password.", error.getMessage());
     }
 
     @Test
@@ -103,7 +136,7 @@ class DefaultAuthServiceTest {
 
         clock.advance(Duration.ofMinutes(5));
 
-        assertEquals("alice", auth.login("alice", PASSWORD).username());
+        assertEquals("alice", auth.login("alice", PASSWORD).user().username());
     }
 
     @Test
@@ -111,7 +144,7 @@ class DefaultAuthServiceTest {
         auth.register("alice", PASSWORD);
         failLogins(4);
 
-        assertEquals("alice", auth.login("alice", PASSWORD).username());
+        assertEquals("alice", auth.login("alice", PASSWORD).user().username());
     }
 
     @Test
@@ -121,7 +154,7 @@ class DefaultAuthServiceTest {
         auth.login("alice", PASSWORD);
         failLogins(4);
 
-        assertEquals("alice", auth.login("alice", PASSWORD).username());
+        assertEquals("alice", auth.login("alice", PASSWORD).user().username());
     }
 
     private void failLogins(int count) {

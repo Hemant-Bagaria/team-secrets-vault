@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.vault.exception.VaultException;
 import com.vault.model.LoginState;
 import com.vault.model.StoredCredentials;
 import com.vault.model.UserAccount;
@@ -43,6 +44,14 @@ class InMemoryUserRepositoryTest {
         users.create("Alice", CREDENTIALS);
 
         assertTrue(users.existsByUsername("aLiCe"));
+    }
+
+    @Test
+    void createRejectsACaseInsensitiveDuplicateWithoutReplacingTheAccount() {
+        UserAccount original = users.create("Alice", CREDENTIALS);
+
+        assertThrows(VaultException.class, () -> users.create("alice", CREDENTIALS));
+        assertEquals(Optional.of(original), users.findByUsername("ALICE"));
     }
 
     @Test
