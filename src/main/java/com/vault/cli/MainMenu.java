@@ -1,6 +1,7 @@
 package com.vault.cli;
 
 import com.vault.config.Services;
+import com.vault.exception.VaultException;
 import com.vault.model.AuditEntry;
 import com.vault.model.NewSecret;
 import com.vault.model.User;
@@ -12,6 +13,7 @@ import java.util.Optional;
 
 public class MainMenu {
     private static final DateTimeFormatter TIMESTAMP = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+    private static final int AUDIT_PAGE_SIZE = 20;
 
     private final ConsoleIO io;
     private final Services services;
@@ -59,7 +61,13 @@ public class MainMenu {
 
     private void addSecret() {
         String name = io.readLine("Secret name");
+        if (name.isBlank()) {
+            throw new VaultException("The secret name cannot be empty.");
+        }
         String value = io.readSecret("Secret value");
+        if (value.isBlank()) {
+            throw new VaultException("The secret value cannot be empty.");
+        }
         Optional<LocalDate> expiresAt = io.readOptionalDate("Expiry date");
         boolean isPrivate = io.confirm("Private (owner only)?");
         services.secrets().createSecret(user.id(), new NewSecret(name, value, expiresAt, isPrivate));
@@ -84,7 +92,13 @@ public class MainMenu {
             io.info("No activity recorded yet.");
             return;
         }
-        entries.forEach(entry -> io.info(formatAuditEntry(entry)));
+        for (int start = 0; start < entries.size(); start += AUDIT_PAGE_SIZE) {
+            int end = Math.min(start + AUDIT_PAGE_SIZE, entries.size());
+            entries.subList(start, end).forEach(entry -> io.info(formatAuditEntry(entry)));
+            if (end < entries.size() && !io.confirm("Show the next page of audit entries?")) {
+                return;
+            }
+        }
     }
 
     private String formatAuditEntry(AuditEntry entry) {

@@ -1,15 +1,21 @@
 package com.vault.cli;
 
+import com.vault.exception.VaultException;
 import java.io.Console;
 import java.io.InputStream;
 import java.io.PrintStream;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
+import java.util.Arrays;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Scanner;
+import java.util.function.Supplier;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class ConsoleIO {
+    private static final Pattern UNSAFE_TERMINAL_CHARACTERS = Pattern.compile("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\\\]");
     private final Scanner input;
     private final PrintStream output;
     private final Console console;
@@ -46,6 +52,13 @@ public class ConsoleIO {
     }
 
     public String readLine(String prompt) {
+        if (console != null) {
+            String line = console.readLine("%s: ", prompt);
+            if (line == null) {
+                throw new InputClosedException();
+            }
+            return line.trim();
+        }
         output.print(prompt + ": ");
         if (!input.hasNextLine()) {
             throw new InputClosedException();
@@ -62,7 +75,39 @@ public class ConsoleIO {
         if (typed == null) {
             throw new InputClosedException();
         }
-        return new String(typed);
+        try {
+            return new String(typed);
+        } finally {
+            Arrays.fill(typed, '\0');
+        }
+    }
+
+    public void showSecretTemporarily(Supplier<String> reveal) {
+        if (!supportsAlternateScreen()) {
+            throw new VaultException("Revealing secrets requires a terminal with alternate-screen support.");
+        }
+        if (!confirm("Show the secret until you press Enter?")) {
+            return;
+        }
+        console.writer().print("\u001b[?1049h");
+        console.writer().flush();
+        try {
+            String value = reveal.get();
+            String displayValue = UNSAFE_TERMINAL_CHARACTERS.matcher(value).replaceAll(match ->
+                    Matcher.quoteReplacement(String.format("\\u{%X}", match.group().codePointAt(0))));
+            console.writer().println("Value: " + displayValue);
+            readLine("Press Enter to hide the secret");
+        } finally {
+            console.writer().print("\u001b[2J\u001b[H\u001b[?1049l");
+            console.writer().flush();
+        }
+    }
+
+    private boolean supportsAlternateScreen() {
+        String term = System.getenv("TERM");
+        return console != null && (System.getenv("WT_SESSION") != null
+                || (term != null && (term.startsWith("xterm") || term.startsWith("screen")
+                || term.startsWith("tmux") || term.startsWith("rxvt"))));
     }
 
     public int readChoice(String prompt, int lowest, int highest) {

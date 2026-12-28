@@ -48,7 +48,7 @@ public class StartMenu {
         io.blank();
         io.info("Account created. Your RECOVERY KEY is:");
         io.info("    " + recoveryKey);
-        io.info("It is shown only once. Keep it safe: it is the only way to unlock a lost account.");
+        io.info("It is shown only once. Store it securely.");
         io.readLine("Press Enter once you have saved it");
     }
 }

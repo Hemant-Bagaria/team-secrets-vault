@@ -6,6 +6,7 @@ import java.util.List;
 
 public class Menu {
     private static final int EXIT_CHOICE = 0;
+    private static final System.Logger LOGGER = System.getLogger(Menu.class.getName());
 
     private record Option(String label, Runnable action) { }
 
@@ -58,8 +59,13 @@ public class Menu {
     private void runOption(ConsoleIO io, Option option) {
         try {
             option.action().run();
+        } catch (InputClosedException inputClosed) {
+            throw inputClosed;
         } catch (VaultException ruleViolation) {
             io.error(ruleViolation.getMessage());
+        } catch (RuntimeException failure) {
+            LOGGER.log(System.Logger.Level.ERROR, "Menu action failed: {0}", failure.getClass().getName());
+            io.error("An unexpected error occurred. Please try another action.");
         }
     }
 }

@@ -46,7 +46,7 @@ public class SecretDetailMenu {
     }
 
     private void reveal() {
-        io.info("Value: " + services.secrets().reveal(user.id(), secret.id()));
+        io.showSecretTemporarily(() -> services.secrets().reveal(user.id(), secret.id()));
     }
 
     private void changeValue() {

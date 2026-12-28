@@ -2,6 +2,7 @@ package com.vault.cli;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.vault.exception.VaultException;
@@ -63,6 +64,30 @@ class MenuTest {
         menu.run(console.io());
 
         assertEquals(1, timesRun.get());
+    }
+
+    @Test
+    void keepsRunningAfterAnUnexpectedFailure() {
+        AtomicInteger timesRun = new AtomicInteger();
+        Menu menu = new Menu("Test", "Back")
+                .addOption("Break", () -> { throw new IllegalStateException("Internal detail"); })
+                .addOption("Count", timesRun::incrementAndGet);
+        TestConsole console = new TestConsole("1", "2", "0");
+
+        menu.run(console.io());
+
+        assertEquals(1, timesRun.get());
+        assertTrue(console.shownText().contains("An unexpected error occurred."));
+        assertFalse(console.shownText().contains("Internal detail"));
+    }
+
+    @Test
+    void propagatesClosedInputFromAnOption() {
+        TestConsole console = new TestConsole("1");
+        Menu menu = new Menu("Test", "Back").addOption("Read", () -> console.io().readLine("Value"));
+
+        assertThrows(InputClosedException.class, () -> menu.run(console.io()));
+        assertFalse(console.shownText().contains("An unexpected error occurred."));
     }
 
     @Test

@@ -1,6 +1,7 @@
 package com.vault.service.placeholder;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.vault.exception.VaultException;
@@ -38,5 +39,24 @@ class DevelopmentAuthServiceTest {
     @Test
     void registerRejectsABlankUsername() {
         assertThrows(VaultException.class, () -> auth.register("  ", "pw"));
+    }
+
+    @Test
+    void registerRejectsAnEmptyOrBlankMasterPassword() {
+        assertThrows(VaultException.class, () -> auth.register("alice", ""));
+        assertThrows(VaultException.class, () -> auth.register("alice", "   "));
+    }
+
+    @Test
+    void usernamesAreCaseInsensitiveButKeepTheirOriginalDisplayCase() {
+        auth.register("Alice", "pw");
+
+        assertThrows(VaultException.class, () -> auth.register("ALICE", "other"));
+        assertEquals("Alice", auth.login("alice", "pw").username());
+    }
+
+    @Test
+    void eachAccountReceivesADifferentRecoveryKey() {
+        assertNotEquals(auth.register("alice", "pw"), auth.register("bob", "pw"));
     }
 }

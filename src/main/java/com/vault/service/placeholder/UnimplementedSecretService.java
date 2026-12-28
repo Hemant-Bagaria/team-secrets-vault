@@ -1,29 +1,32 @@
 package com.vault.service.placeholder;
 
+import com.vault.exception.VaultException;
 import com.vault.model.NewSecret;
 import com.vault.model.SecretSummary;
 import com.vault.service.SecretService;
 import java.util.List;
 
 public class UnimplementedSecretService implements SecretService {
+    private static final String SECRETS_UNAVAILABLE = "Secrets are not implemented yet.";
+
     @Override
     public List<SecretSummary> listVisible(long userId) {
-        return List.of();
+        throw new VaultException(SECRETS_UNAVAILABLE);
     }
 
     @Override
     public List<SecretSummary> listOwned(long userId) {
-        return List.of();
+        throw new VaultException(SECRETS_UNAVAILABLE);
     }
 
     @Override
     public List<SecretSummary> listSharedWith(long userId) {
-        return List.of();
+        throw new VaultException(SECRETS_UNAVAILABLE);
     }
 
     @Override
     public List<SecretSummary> listRequestable(long userId) {
-        return List.of();
+        throw new VaultException(SECRETS_UNAVAILABLE);
     }
 
     @Override
