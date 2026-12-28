@@ -30,13 +30,14 @@ public final class AppConfig {
 
     private AppConfig() { }
 
-    public static Services createServices() {
-        return createServices(new Database(DatabaseSettings.fromFile(DATABASE_SETTINGS_FILE)));
+    public static Database openDatabase() {
+        return new Database(DatabaseSettings.fromFile(DATABASE_SETTINGS_FILE));
     }
 
     public static Services createServices(Database database) {
         database.checkConnection();
-        UserRepository users = new JdbcUserRepository(database);
+        JdbcUserRepository users = new JdbcUserRepository(database);
+        users.checkTable();
         EncryptionService encryption = new AesGcmEncryptionService();
         KeyManagementService keys = new Pbkdf2KeyManagementService();
         PasswordHasher passwordHasher = new Pbkdf2PasswordHasher();
@@ -53,7 +54,8 @@ public final class AppConfig {
                 passwordHasher);
     }
 
-    private static AuthService createAuthService(UserRepository users, EncryptionService encryption, KeyManagementService keys,
+    private static AuthService createAuthService(UserRepository users, EncryptionService encryption,
+                                                 KeyManagementService keys,
                                                  PasswordHasher passwordHasher) {
         AccountCredentials credentials = new AccountCredentials(passwordHasher, keys, encryption);
         LoginLockService lockService = new LoginLockService(users, new LoginLockPolicy(Clock.systemUTC()));

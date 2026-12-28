@@ -14,7 +14,9 @@ class StartMenuTest {
         TestConsole console = new TestConsole("2", "Alice", "VaultPassword1", "VaultPassword1", "",
                 "1", "alice", "VaultPassword1", "1", "0", "0");
 
-        new StartMenu(console.io(), AppConfig.createServices(TestDatabase.createWithSchema())).run();
+        try (var database = TestDatabase.createWithSchema()) {
+            new StartMenu(console.io(), AppConfig.createServices(database)).run();
+        }
 
         String output = console.shownText();
         assertTrue(output.contains("Account created. Your RECOVERY KEY is:"));
@@ -26,10 +28,11 @@ class StartMenuTest {
     @Test
     void rejectsBlankSecretFieldsBeforeContinuing() {
         TestConsole console = new TestConsole("5", " ", "5", "Token", " ", "0");
-        var services = AppConfig.createServices(TestDatabase.createWithSchema());
-        Session session = new Session(new User(1L, "Alice"), services.encryption().newSecretKey());
-
-        new MainMenu(console.io(), services, session).run();
+        try (var database = TestDatabase.createWithSchema()) {
+            var services = AppConfig.createServices(database);
+            Session session = new Session(new User(1L, "Alice"), services.encryption().newSecretKey());
+            new MainMenu(console.io(), services, session).run();
+        }
 
         String output = console.shownText();
         assertTrue(output.contains("The secret name cannot be empty."));

@@ -12,10 +12,20 @@ public final class TestDatabase {
     private TestDatabase() { }
 
     public static Database createWithSchema() {
-        String url = "jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=MySQL;DB_CLOSE_DELAY=-1";
-        Database database = new Database(new DatabaseSettings(url, "sa", ""));
-        applySchema(database);
-        return database;
+        Database database = createWithoutTables();
+        try {
+            applySchema(database);
+            return database;
+        } catch (RuntimeException e) {
+            database.close();
+            throw e;
+        }
+    }
+
+    static Database createWithoutTables() {
+        String url = "jdbc:h2:mem:" + UUID.randomUUID()
+                + ";MODE=MySQL;INIT=CREATE SCHEMA IF NOT EXISTS team_vault\\;SET SCHEMA team_vault";
+        return new Database(new DatabaseSettings(url, "sa", ""));
     }
 
     private static void applySchema(Database database) {
@@ -30,7 +40,10 @@ public final class TestDatabase {
 
     private static String[] schemaStatements() {
         try (InputStream schema = TestDatabase.class.getResourceAsStream("/schema.sql")) {
-            return new String(schema.readAllBytes(), StandardCharsets.UTF_8).split(";");
+            return new String(schema.readAllBytes(), StandardCharsets.UTF_8)
+                    .replace(" DEFAULT CHARACTER SET utf8mb4", "")
+                    .replace("VARCHAR(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_as_ci", "VARCHAR_IGNORECASE(50)")
+                    .split(";");
         } catch (IOException e) {
             throw new IllegalStateException("schema.sql could not be read.", e);
         }

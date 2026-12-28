@@ -12,6 +12,6 @@ public class DatabaseException extends VaultException {
     }
 
     public static DatabaseException failed(SQLException cause) {
-        return new DatabaseException("Database error: " + cause.getMessage(), cause);
+        return new DatabaseException("The database operation failed.", cause);
     }
 }
