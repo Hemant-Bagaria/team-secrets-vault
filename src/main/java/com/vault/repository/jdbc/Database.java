@@ -30,6 +30,26 @@ public class Database implements AutoCloseable {
         }
     }
 
+    public <T> T inTransaction(TransactionWork<T> work) {
+        try (Connection connection = openConnection()) {
+            connection.setAutoCommit(false);
+            try {
+                T result = work.run(connection);
+                connection.commit();
+                return result;
+            } catch (SQLException | RuntimeException failure) {
+                try {
+                    connection.rollback();
+                } catch (SQLException rollbackFailure) {
+                    failure.addSuppressed(rollbackFailure);
+                }
+                throw failure;
+            }
+        } catch (SQLException e) {
+            throw DatabaseException.failed(e);
+        }
+    }
+
     public void checkConnection() {
         try (Connection connection = openConnection()) {
             if (!connection.isValid(CONNECTION_CHECK_SECONDS)) {
@@ -43,5 +63,10 @@ public class Database implements AutoCloseable {
     @Override
     public void close() {
         pool.close();
+    }
+
+    @FunctionalInterface
+    public interface TransactionWork<T> {
+        T run(Connection connection) throws SQLException;
     }
 }

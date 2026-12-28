@@ -10,6 +10,15 @@ import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
 class ConsoleIOTest {
+    @Test
+    void readSecretPreservesWhitespaceWhileOrdinaryInputIsTrimmed() {
+        String typed = "  a password with spaces  ";
+        TestConsole console = new TestConsole(typed, typed);
+
+        assertEquals(typed, console.io().readSecret("Secret"));
+        assertEquals(typed.trim(), console.io().readLine("Name"));
+    }
+
 
     @Test
     void readChoiceReturnsTheTypedNumber() {

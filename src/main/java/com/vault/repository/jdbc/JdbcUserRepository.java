@@ -18,8 +18,6 @@ import java.time.ZoneOffset;
 import java.util.Optional;
 
 public class JdbcUserRepository implements UserRepository {
-    private static final int MYSQL_DUPLICATE_KEY = 1062;
-    private static final String H2_DUPLICATE_KEY_STATE = "23505";
     private static final String TABLE_NOT_FOUND_STATE = "42S02";
     private static final String H2_EMPTY_SCHEMA_STATE = "42S04";
     private static final String SELECT_BY_USERNAME = "SELECT id, username, password_hash, key_material, "
@@ -76,13 +74,13 @@ public class JdbcUserRepository implements UserRepository {
             statement.setString(4, credentials.recoveryData());
             try {
                 statement.executeUpdate();
-            } catch (SQLException e) {
-                if (e.getErrorCode() == MYSQL_DUPLICATE_KEY || H2_DUPLICATE_KEY_STATE.equals(e.getSQLState())) {
+            } catch (SQLException failure) {
+                if (JdbcSupport.isDuplicateKey(failure)) {
                     throw new VaultException("That username is already taken.");
                 }
-                throw e;
+                throw failure;
             }
-            return new UserAccount(generatedId(statement), username, credentials, LoginState.clear());
+            return new UserAccount(JdbcSupport.generatedId(statement), username, credentials, LoginState.clear());
         } catch (SQLException e) {
             throw DatabaseException.failed(e);
         }

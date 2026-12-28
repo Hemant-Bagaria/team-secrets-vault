@@ -22,12 +22,12 @@ class StartMenuTest {
         assertTrue(output.contains("Account created. Your RECOVERY KEY is:"));
         assertTrue(output.contains("Welcome, Alice."));
         assertTrue(output.contains("=== Main menu (Alice) ==="));
-        assertTrue(output.contains("Secrets are not implemented yet."));
+        assertTrue(output.contains("Nothing to show."));
     }
 
     @Test
     void rejectsBlankSecretFieldsBeforeContinuing() {
-        TestConsole console = new TestConsole("5", " ", "5", "Token", " ", "0");
+        TestConsole console = new TestConsole("3", " ", "3", "Token", " ", "0");
         try (var database = TestDatabase.createWithSchema()) {
             var services = AppConfig.createServices(database);
             Session session = new Session(new User(1L, "Alice"), services.encryption().newSecretKey());

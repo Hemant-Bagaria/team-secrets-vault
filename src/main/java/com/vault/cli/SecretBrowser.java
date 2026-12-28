@@ -2,7 +2,7 @@ package com.vault.cli;
 
 import com.vault.config.Services;
 import com.vault.model.SecretSummary;
-import com.vault.model.User;
+import com.vault.model.Session;
 import java.time.LocalDate;
 import java.util.List;
 
@@ -12,12 +12,12 @@ public class SecretBrowser {
 
     private final ConsoleIO io;
     private final Services services;
-    private final User user;
+    private final Session session;
 
-    public SecretBrowser(ConsoleIO io, Services services, User user) {
+    public SecretBrowser(ConsoleIO io, Services services, Session session) {
         this.io = io;
         this.services = services;
-        this.user = user;
+        this.session = session;
     }
 
     public void show(String title, List<SecretSummary> secrets) {
@@ -46,7 +46,7 @@ public class SecretBrowser {
     private void openChosenSecret(List<SecretSummary> secrets) {
         int choice = io.readChoice("Open a secret (0 to go back)", GO_BACK, secrets.size());
         if (choice != GO_BACK) {
-            new SecretDetailMenu(io, services, user, secrets.get(choice - 1)).run();
+            new SecretDetailMenu(io, services, session, secrets.get(choice - 1)).run();
         }
     }
 }

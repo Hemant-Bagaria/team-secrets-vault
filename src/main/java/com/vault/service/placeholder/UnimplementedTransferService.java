@@ -6,6 +6,11 @@ import java.util.List;
 
 public class UnimplementedTransferService implements TransferService {
     @Override
+    public boolean isAvailable() {
+        return false;
+    }
+
+    @Override
     public void transferSecret(long senderId, long secretId, String receiverUsername) {
         throw NotImplementedYet.exceptionFor("Ownership transfer");
     }

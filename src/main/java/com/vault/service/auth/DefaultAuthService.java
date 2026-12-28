@@ -37,8 +37,9 @@ public class DefaultAuthService implements AuthService {
         if (username == null || masterPassword == null) {
             throw invalidLogin();
         }
-        UserAccount account = users.findByUsername(username.trim()).orElseThrow(this::invalidLogin);
-        if (lockService.isLocked(account)) {
+        UserAccount account = users.findByUsername(username.trim()).orElse(null);
+        if (account == null || lockService.isLocked(account)) {
+            credentials.verifyWithoutAccount(masterPassword);
             throw invalidLogin();
         }
         if (!credentials.matches(masterPassword, account.credentials())) {

@@ -2,6 +2,7 @@ package com.vault.service;
 
 import com.vault.model.NewSecret;
 import com.vault.model.SecretSummary;
+import com.vault.model.Session;
 import java.util.List;
 
 public interface SecretService {
@@ -13,11 +14,11 @@ public interface SecretService {
 
     List<SecretSummary> listRequestable(long userId);
 
-    void createSecret(long ownerId, NewSecret newSecret);
+    void createSecret(Session session, NewSecret newSecret);
 
-    String reveal(long userId, long secretId);
+    String reveal(Session session, long secretId);
 
-    void changeValue(long userId, long secretId, String newValue);
+    void changeValue(Session session, long secretId, String newValue);
 
     void delete(long userId, long secretId);
 }

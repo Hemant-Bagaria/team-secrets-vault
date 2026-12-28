@@ -6,6 +6,11 @@ import java.util.List;
 
 public class UnimplementedAccessRequestService implements AccessRequestService {
     @Override
+    public boolean isAvailable() {
+        return false;
+    }
+
+    @Override
     public void requestAccess(long userId, long secretId, String reason) {
         throw NotImplementedYet.exceptionFor("Access requests");
     }

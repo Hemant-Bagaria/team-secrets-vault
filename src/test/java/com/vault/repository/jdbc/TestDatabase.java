@@ -43,6 +43,7 @@ public final class TestDatabase {
             return new String(schema.readAllBytes(), StandardCharsets.UTF_8)
                     .replace(" DEFAULT CHARACTER SET utf8mb4", "")
                     .replace("VARCHAR(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_as_ci", "VARCHAR_IGNORECASE(50)")
+                    .replace("VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_as_ci", "VARCHAR_IGNORECASE(100)")
                     .split(";");
         } catch (IOException e) {
             throw new IllegalStateException("schema.sql could not be read.", e);

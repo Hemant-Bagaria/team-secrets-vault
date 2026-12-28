@@ -4,6 +4,10 @@ import com.vault.model.PendingTransferView;
 import java.util.List;
 
 public interface TransferService {
+    default boolean isAvailable() {
+        return true;
+    }
+
     void transferSecret(long senderId, long secretId, String receiverUsername);
 
     void transferAllSecrets(long senderId, String receiverUsername);
