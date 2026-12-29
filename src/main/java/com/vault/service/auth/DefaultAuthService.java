@@ -48,7 +48,9 @@ public class DefaultAuthService implements AuthService {
         }
         SecretKey masterKey = credentials.masterKey(masterPassword, account.credentials());
         lockService.clearFailures(account);
-        return new Session(account.toUser(), masterKey);
+        var publicKey = credentials.publicKey(account.credentials());
+        var privateKey = credentials.privateKey(masterKey, account.credentials());
+        return new Session(account.toUser(), masterKey, publicKey, privateKey);
     }
 
     @Override

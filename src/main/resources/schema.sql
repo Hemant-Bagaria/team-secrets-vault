@@ -10,6 +10,8 @@ CREATE TABLE IF NOT EXISTS users (
     password_hash         VARCHAR(255) NOT NULL,
     key_material          VARCHAR(255) NOT NULL,
     recovery_data         VARCHAR(255) NOT NULL,
+    public_key            TEXT         NOT NULL,
+    encrypted_private_key TEXT         NOT NULL,
     failed_login_attempts INT          NOT NULL DEFAULT 0,
     locked_until          DATETIME(3)  NULL COMMENT 'UTC wall-clock value written and read by JdbcUserRepository',
     created_at            TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -29,13 +31,38 @@ CREATE TABLE IF NOT EXISTS secrets (
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS secret_keys (
-    secret_id     BIGINT       NOT NULL,
-    user_id       BIGINT       NOT NULL,
-    encrypted_key VARCHAR(255) NOT NULL,
+    secret_id     BIGINT NOT NULL,
+    user_id       BIGINT NOT NULL,
+    encrypted_key TEXT   NOT NULL,
     PRIMARY KEY (secret_id, user_id),
     FOREIGN KEY (secret_id) REFERENCES secrets(id) ON DELETE CASCADE,
     FOREIGN KEY (user_id) REFERENCES users(id)
 ) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS secret_shares (
+    secret_id BIGINT    NOT NULL,
+    user_id   BIGINT    NOT NULL,
+    shared_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (secret_id, user_id),
+    FOREIGN KEY (secret_id) REFERENCES secrets(id) ON DELETE CASCADE,
+    FOREIGN KEY (user_id) REFERENCES users(id)
+);
+
+-- Existing databases must resolve duplicate pending requests before adding the generated column and unique key:
+-- ALTER TABLE access_requests ADD COLUMN pending_requester_id BIGINT GENERATED ALWAYS AS (CASE WHEN status = 'PENDING' THEN requester_id ELSE NULL END), ADD UNIQUE KEY uq_pending_request (secret_id, pending_requester_id);
+CREATE TABLE IF NOT EXISTS access_requests (
+    id           BIGINT       AUTO_INCREMENT PRIMARY KEY,
+    secret_id    BIGINT       NOT NULL,
+    requester_id BIGINT       NOT NULL,
+    reason       VARCHAR(500) NOT NULL,
+    status       VARCHAR(20)  NOT NULL DEFAULT 'PENDING',
+    pending_requester_id BIGINT GENERATED ALWAYS AS (CASE WHEN status = 'PENDING' THEN requester_id ELSE NULL END),
+    created_at   TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    decided_at   DATETIME(3)  NULL,
+    UNIQUE KEY uq_pending_request (secret_id, pending_requester_id),
+    FOREIGN KEY (secret_id) REFERENCES secrets(id) ON DELETE CASCADE,
+    FOREIGN KEY (requester_id) REFERENCES users(id)
+);
 
 CREATE TABLE IF NOT EXISTS audit_logs (
     id          BIGINT       AUTO_INCREMENT PRIMARY KEY,

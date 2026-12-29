@@ -10,20 +10,29 @@ import com.vault.model.SecretListing;
 import com.vault.model.SecretSummary;
 import com.vault.model.Session;
 import com.vault.repository.SecretRepository;
+import com.vault.repository.SecretShareRepository;
+import com.vault.service.AsymmetricKeyService;
 import com.vault.service.AuditService;
 import com.vault.service.EncryptionService;
 import com.vault.service.SecretService;
 import java.util.List;
+import java.util.Set;
 import javax.crypto.SecretKey;
 
 public class DefaultSecretService implements SecretService {
     private final SecretRepository secrets;
+    private final SecretShareRepository shares;
     private final EncryptionService encryption;
+    private final AsymmetricKeyService asymmetricKeys;
     private final AuditService audit;
 
-    public DefaultSecretService(SecretRepository secrets, EncryptionService encryption, AuditService audit) {
+    public DefaultSecretService(SecretRepository secrets, SecretShareRepository shares,
+                                EncryptionService encryption, AsymmetricKeyService asymmetricKeys,
+                                AuditService audit) {
         this.secrets = secrets;
+        this.shares = shares;
         this.encryption = encryption;
+        this.asymmetricKeys = asymmetricKeys;
         this.audit = audit;
     }
 
@@ -42,16 +51,24 @@ public class DefaultSecretService implements SecretService {
 
     @Override
     public List<SecretSummary> listSharedWith(long userId) {
-        // Nobody can share a secret yet, so nothing is shared with anyone.
-        return List.of();
+        Set<Long> sharedIds = shares.findSharedSecretIds(userId);
+        List<SecretListing> shared = secrets.findVisibleTo(userId).stream()
+                .filter(listing -> sharedIds.contains(listing.id()))
+                .toList();
+        return shared.stream()
+                .map(listing -> toSummary(listing, userId, sharedIds))
+                .toList();
     }
 
     @Override
     public List<SecretSummary> listRequestable(long userId) {
+        Set<Long> sharedIds = shares.findSharedSecretIds(userId);
         List<SecretListing> others = secrets.findVisibleTo(userId).stream()
-                .filter(listing -> listing.ownerId() != userId)
+                .filter(listing -> listing.ownerId() != userId && !sharedIds.contains(listing.id()))
                 .toList();
-        return summaries(others, userId);
+        return others.stream()
+                .map(listing -> toSummary(listing, userId, sharedIds))
+                .toList();
     }
 
     @Override
@@ -64,13 +81,16 @@ public class DefaultSecretService implements SecretService {
         SecretKey secretKey = encryption.newSecretKey();
         EncryptedSecret encrypted = new EncryptedSecret(name, encryption.encrypt(newSecret.value(), secretKey),
                 newSecret.isPrivate(), newSecret.expiresAt());
-        String ownerWrappedKey = encryption.wrapKey(secretKey, session.masterKey());
+        String ownerWrappedKey = asymmetricKeys.wrapKey(secretKey, session.publicKey());
         secrets.create(ownerId, encrypted, ownerWrappedKey);
     }
 
     @Override
     public String reveal(Session session, long secretId) {
         Secret secret = requireSecret(secretId);
+        if (secret.isPrivate() && secret.ownerId() != session.user().id()) {
+            throw new VaultException("You do not have access to this secret.");
+        }
         SecretKey secretKey = openSecretKey(session, secret);
         String value = encryption.decrypt(secret.encryptedValue(), secretKey);
         audit.record(session.user().id(), AuditAction.SECRET_REVEALED, secret);
@@ -93,11 +113,19 @@ public class DefaultSecretService implements SecretService {
     }
 
     private List<SecretSummary> summaries(List<SecretListing> listings, long userId) {
-        return listings.stream().map(listing -> toSummary(listing, userId)).toList();
+        Set<Long> sharedIds = shares.findSharedSecretIds(userId);
+        return listings.stream().map(listing -> toSummary(listing, userId, sharedIds)).toList();
     }
 
-    private SecretSummary toSummary(SecretListing listing, long userId) {
-        AccessLevel accessLevel = listing.ownerId() == userId ? AccessLevel.OWNER : AccessLevel.NONE;
+    private SecretSummary toSummary(SecretListing listing, long userId, Set<Long> sharedIds) {
+        AccessLevel accessLevel;
+        if (listing.ownerId() == userId) {
+            accessLevel = AccessLevel.OWNER;
+        } else if (sharedIds.contains(listing.id())) {
+            accessLevel = AccessLevel.SHARED;
+        } else {
+            accessLevel = AccessLevel.NONE;
+        }
         return new SecretSummary(listing.id(), listing.name(), listing.ownerName(), accessLevel,
                 listing.expiresAt());
     }
@@ -123,6 +151,6 @@ public class DefaultSecretService implements SecretService {
     private SecretKey openSecretKey(Session session, Secret secret) {
         String wrappedKey = secrets.findWrappedKey(secret.id(), session.user().id())
                 .orElseThrow(() -> new VaultException("You do not have access to this secret."));
-        return encryption.unwrapKey(wrappedKey, session.masterKey());
+        return asymmetricKeys.unwrapKey(wrappedKey, session.privateKey());
     }
 }

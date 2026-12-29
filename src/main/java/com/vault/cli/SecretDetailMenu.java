@@ -62,13 +62,13 @@ public class SecretDetailMenu {
 
     private void share() {
         String username = io.readLine("Share with (username)");
-        services.sharing().share(userId(), secret.id(), username);
+        services.sharing().share(session, secret.id(), username);
         io.info("Shared with " + username + ".");
     }
 
     private void unshare() {
         String username = io.readLine("Remove access for (username)");
-        services.sharing().unshare(userId(), secret.id(), username);
+        services.sharing().unshare(session, secret.id(), username);
         io.info("Access removed for " + username + ".");
     }
 

@@ -66,6 +66,6 @@ class JdbcAuditLogRepositoryTest {
 
     private long newUser(String username) {
         return new JdbcUserRepository(database)
-                .create(username, new StoredCredentials("hash", "salt", "recovery")).id();
+                .create(username, new StoredCredentials("hash", "salt", "recovery", "public-key", "priv-key")).id();
     }
 }

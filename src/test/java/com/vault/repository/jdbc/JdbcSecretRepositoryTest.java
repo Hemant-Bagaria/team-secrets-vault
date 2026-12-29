@@ -56,10 +56,8 @@ class JdbcSecretRepositoryTest {
 
     @Test
     void createLeavesNothingBehindWhenTheKeyCannotBeStored() {
-        String keyTooLongForTheColumn = "k".repeat(300);
-
         assertThrows(DatabaseException.class,
-                () -> secrets.create(aliceId, encrypted("db", false), keyTooLongForTheColumn));
+                () -> secrets.create(aliceId, encrypted("db", false), null));
 
         assertTrue(secrets.findVisibleTo(aliceId).isEmpty());
     }
@@ -128,6 +126,6 @@ class JdbcSecretRepositoryTest {
 
     private long newUser(String username) {
         return new JdbcUserRepository(database)
-                .create(username, new StoredCredentials("hash", "salt", "recovery")).id();
+                .create(username, new StoredCredentials("hash", "salt", "recovery", "public-key", "priv-key")).id();
     }
 }

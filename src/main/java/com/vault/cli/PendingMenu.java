@@ -3,7 +3,7 @@ package com.vault.cli;
 import com.vault.config.Services;
 import com.vault.model.PendingRequestView;
 import com.vault.model.PendingTransferView;
-import com.vault.model.User;
+import com.vault.model.Session;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 
@@ -14,12 +14,12 @@ public class PendingMenu {
 
     private final ConsoleIO io;
     private final Services services;
-    private final User user;
+    private final Session session;
 
-    public PendingMenu(ConsoleIO io, Services services, User user) {
+    public PendingMenu(ConsoleIO io, Services services, Session session) {
         this.io = io;
         this.services = services;
-        this.user = user;
+        this.session = session;
     }
 
     public void run() {
@@ -30,8 +30,8 @@ public class PendingMenu {
     }
 
     private boolean showPendingItems() {
-        List<PendingRequestView> requests = services.requests().pendingForOwner(user.id());
-        List<PendingTransferView> transfers = services.transfers().pendingForReceiver(user.id());
+        List<PendingRequestView> requests = services.requests().pendingForOwner(userId());
+        List<PendingTransferView> transfers = services.transfers().pendingForReceiver(userId());
         if (requests.isEmpty() && transfers.isEmpty()) {
             io.info("Nothing is waiting for you.");
             return false;
@@ -97,22 +97,26 @@ public class PendingMenu {
     }
 
     private void approve(PendingRequestView request) {
-        services.requests().approve(user.id(), request.id());
-        io.info("Access approved. " + request.requesterName() + " will be told on their next login.");
+        services.requests().approve(session, request.id());
+        io.info("Access approved.");
     }
 
     private void reject(PendingRequestView request) {
-        services.requests().reject(user.id(), request.id());
-        io.info("Request rejected. " + request.requesterName() + " will be told on their next login.");
+        services.requests().reject(userId(), request.id());
+        io.info("Request rejected.");
     }
 
     private void accept(PendingTransferView transfer) {
-        services.transfers().accept(user.id(), transfer.id());
+        services.transfers().accept(userId(), transfer.id());
         io.info("Transfer accepted. You are now the owner.");
     }
 
     private void reject(PendingTransferView transfer) {
-        services.transfers().reject(user.id(), transfer.id());
+        services.transfers().reject(userId(), transfer.id());
         io.info("Transfer rejected. The sender stays the owner.");
+    }
+
+    private long userId() {
+        return session.user().id();
     }
 }

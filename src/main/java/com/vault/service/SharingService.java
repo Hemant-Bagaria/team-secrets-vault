@@ -1,11 +1,13 @@
 package com.vault.service;
 
+import com.vault.model.Session;
+
 public interface SharingService {
     default boolean isAvailable() {
         return true;
     }
 
-    void share(long ownerId, long secretId, String username);
+    void share(Session ownerSession, long secretId, String username);
 
-    void unshare(long ownerId, long secretId, String username);
+    void unshare(Session ownerSession, long secretId, String username);
 }

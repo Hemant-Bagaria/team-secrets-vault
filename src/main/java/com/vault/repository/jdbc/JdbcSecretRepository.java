@@ -111,6 +111,7 @@ public class JdbcSecretRepository implements SecretRepository {
     @Override
     public void updateValue(Secret secret, String encryptedValue) {
         database.inTransaction(connection -> {
+            JdbcSupport.lockCurrentSecret(connection, secret);
             try (PreparedStatement statement = connection.prepareStatement(UPDATE_VALUE)) {
                 statement.setString(1, encryptedValue);
                 statement.setLong(2, secret.id());

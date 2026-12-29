@@ -20,10 +20,12 @@ import java.util.Optional;
 public class JdbcUserRepository implements UserRepository {
     private static final String TABLE_NOT_FOUND_STATE = "42S02";
     private static final String H2_EMPTY_SCHEMA_STATE = "42S04";
-    private static final String SELECT_BY_USERNAME = "SELECT id, username, password_hash, key_material, "
-            + "recovery_data, failed_login_attempts, locked_until FROM users WHERE LOWER(username) = LOWER(?)";
-    private static final String INSERT = "INSERT INTO users (username, password_hash, key_material, recovery_data) "
-            + "VALUES (?, ?, ?, ?)";
+    private static final String SELECT_COLUMNS = "SELECT id, username, password_hash, key_material, "
+            + "recovery_data, public_key, encrypted_private_key, failed_login_attempts, locked_until FROM users ";
+    private static final String SELECT_BY_ID = SELECT_COLUMNS + "WHERE id = ?";
+    private static final String SELECT_BY_USERNAME = SELECT_COLUMNS + "WHERE LOWER(username) = LOWER(?)";
+    private static final String INSERT = "INSERT INTO users (username, password_hash, key_material, recovery_data, "
+            + "public_key, encrypted_private_key) VALUES (?, ?, ?, ?, ?, ?)";
     private static final String UPDATE_LOGIN_STATE =
             "UPDATE users SET failed_login_attempts = ?, locked_until = ? WHERE id = ?";
 
@@ -42,6 +44,19 @@ public class JdbcUserRepository implements UserRepository {
                 throw new DatabaseException("The users table is missing. Run src/main/resources/schema.sql "
                         + "and verify the database name in db.properties.", e);
             }
+            throw DatabaseException.failed(e);
+        }
+    }
+
+    @Override
+    public Optional<UserAccount> findById(long userId) {
+        try (Connection connection = database.openConnection();
+             PreparedStatement statement = connection.prepareStatement(SELECT_BY_ID)) {
+            statement.setLong(1, userId);
+            try (ResultSet row = statement.executeQuery()) {
+                return row.next() ? Optional.of(toAccount(row)) : Optional.empty();
+            }
+        } catch (SQLException e) {
             throw DatabaseException.failed(e);
         }
     }
@@ -72,6 +87,8 @@ public class JdbcUserRepository implements UserRepository {
             statement.setString(2, credentials.passwordHash());
             statement.setString(3, credentials.keyMaterial());
             statement.setString(4, credentials.recoveryData());
+            statement.setString(5, credentials.publicKey());
+            statement.setString(6, credentials.encryptedPrivateKey());
             try {
                 statement.executeUpdate();
             } catch (SQLException failure) {
@@ -110,7 +127,11 @@ public class JdbcUserRepository implements UserRepository {
 
     private UserAccount toAccount(ResultSet row) throws SQLException {
         StoredCredentials credentials = new StoredCredentials(
-                row.getString("password_hash"), row.getString("key_material"), row.getString("recovery_data"));
+                row.getString("password_hash"),
+                row.getString("key_material"),
+                row.getString("recovery_data"),
+                row.getString("public_key"),
+                row.getString("encrypted_private_key"));
         LoginState loginState = new LoginState(row.getInt("failed_login_attempts"), readLockedUntil(row));
         return new UserAccount(row.getLong("id"), row.getString("username"), credentials, loginState);
     }

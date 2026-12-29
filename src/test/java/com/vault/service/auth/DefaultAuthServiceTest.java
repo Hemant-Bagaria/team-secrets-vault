@@ -6,6 +6,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.vault.exception.VaultException;
+import com.vault.model.Session;
+import com.vault.model.StoredCredentials;
+import com.vault.service.crypto.AesGcmEncryptionService;
+import com.vault.service.crypto.RsaKeyService;
 import com.vault.repository.InMemoryUserRepository;
 import com.vault.service.AuthService;
 import com.vault.service.PasswordHasher;
@@ -17,6 +21,19 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
 class DefaultAuthServiceTest {
+    @Test
+    void loginUnlocksTheStoredPrivateKeyForSecretKeyUnwrapping() {
+        auth.register("alice", PASSWORD);
+        StoredCredentials stored = users.findByUsername("alice").orElseThrow().credentials();
+        var asymmetric = new RsaKeyService();
+        var key = new AesGcmEncryptionService().newSecretKey();
+        String wrapped = asymmetric.wrapKey(key, asymmetric.decodePublicKey(stored.publicKey()));
+
+        Session session = auth.login("alice", PASSWORD);
+
+        assertArrayEquals(key.getEncoded(), asymmetric.unwrapKey(wrapped, session.privateKey()).getEncoded());
+    }
+
     private static final String PASSWORD = "Correct-Horse-9";
 
     private final MutableClock clock = new MutableClock();
@@ -152,7 +169,7 @@ class DefaultAuthServiceTest {
             }
         };
         var credentials = new AccountCredentials(countingHasher, FastCrypto.keyManagement(),
-                new AesGcmEncryptionService());
+                new AesGcmEncryptionService(), new com.vault.service.crypto.RsaKeyService(1024));
         var service = new DefaultAuthService(users, credentials,
                 new LoginLockService(users, new LoginLockPolicy(clock)));
 
