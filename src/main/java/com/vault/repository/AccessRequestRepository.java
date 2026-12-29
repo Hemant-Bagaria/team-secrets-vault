@@ -17,6 +17,8 @@ public interface AccessRequestRepository {
 
     List<PendingRequestView> findPendingForOwner(long ownerId);
 
+    List<String> consumeUnnotifiedDecisions(long requesterId);
+
     void decide(long requestId, RequestStatus status, LocalDateTime decidedAt);
 
     void approveAndShare(long requestId, Secret secret, long requesterId, String wrappedKey, LocalDateTime decidedAt);

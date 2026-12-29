@@ -1,0 +1,29 @@
+package com.vault.repository;
+
+import com.vault.model.NewTransferItem;
+import com.vault.model.OwnershipTransfer;
+import com.vault.model.PendingTransferView;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Optional;
+
+public interface OwnershipTransferRepository {
+    void createSingle(long fromUserId, long toUserId, NewTransferItem item);
+
+    void createBatch(String batchId, long fromUserId, long toUserId, List<NewTransferItem> items);
+
+    Optional<OwnershipTransfer> findById(long transferId);
+
+    List<OwnershipTransfer> findPendingByBatchId(String batchId);
+
+    boolean hasPendingTransferForSecret(long secretId);
+
+    boolean hasPendingBatchFromSender(long senderId);
+
+    List<PendingTransferView> findPendingForReceiver(long receiverId);
+
+    /** Moves ownership while preserving existing shares with third parties. */
+    void acceptTransfers(List<OwnershipTransfer> transfers, long receiverId, LocalDateTime respondedAt);
+
+    void rejectTransfers(List<OwnershipTransfer> transfers, LocalDateTime respondedAt);
+}

@@ -26,6 +26,8 @@ public class JdbcSecretRepository implements SecretRepository {
     private static final String SELECT_VISIBLE = "SELECT s.id, s.name, s.owner_id, u.username AS owner_name, "
             + "s.expires_at FROM secrets s JOIN users u ON u.id = s.owner_id "
             + "WHERE s.is_private = FALSE OR s.owner_id = ? ORDER BY s.name";
+    private static final String SELECT_OWNED = "SELECT id, name, encrypted_value, owner_id, is_private, expires_at "
+            + "FROM secrets WHERE owner_id = ? ORDER BY name";
     private static final String NAME_EXISTS = "SELECT 1 FROM secrets WHERE owner_id = ? AND LOWER(name) = LOWER(?)";
     private static final String SELECT_KEY = "SELECT encrypted_key FROM secret_keys WHERE secret_id = ? "
             + "AND user_id = ?";
@@ -74,6 +76,23 @@ public class JdbcSecretRepository implements SecretRepository {
                     listings.add(toListing(rows));
                 }
                 return listings;
+            }
+        } catch (SQLException e) {
+            throw DatabaseException.failed(e);
+        }
+    }
+
+    @Override
+    public List<Secret> findOwnedBy(long ownerId) {
+        try (Connection connection = database.openConnection();
+             PreparedStatement statement = connection.prepareStatement(SELECT_OWNED)) {
+            statement.setLong(1, ownerId);
+            try (ResultSet rows = statement.executeQuery()) {
+                List<Secret> owned = new ArrayList<>();
+                while (rows.next()) {
+                    owned.add(toSecret(rows));
+                }
+                return owned;
             }
         } catch (SQLException e) {
             throw DatabaseException.failed(e);

@@ -13,6 +13,8 @@ public interface SecretRepository {
 
     List<SecretListing> findVisibleTo(long userId);
 
+    List<Secret> findOwnedBy(long ownerId);
+
     boolean existsByOwnerAndName(long ownerId, String name);
 
     Optional<String> findWrappedKey(long secretId, long userId);
