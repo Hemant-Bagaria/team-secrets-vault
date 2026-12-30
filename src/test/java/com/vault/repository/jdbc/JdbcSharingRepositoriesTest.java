@@ -14,6 +14,7 @@ import com.vault.model.Secret;
 import com.vault.model.StoredCredentials;
 import java.time.LocalDateTime;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -30,6 +31,20 @@ class JdbcSharingRepositoriesTest {
     private final long requester = createUser("requester");
     private final Secret secret = secrets.create(owner, new EncryptedSecret("token", "old-value", false, Optional.empty()),
             "old-owner-key");
+
+    @Test
+    void failedBulkShareRollsBackEarlierRecipientsAndKeys() {
+        long other = createUser("other");
+        Map<Long, String> keys = new LinkedHashMap<>();
+        keys.put(requester, "valid-key");
+        keys.put(other, null);
+
+        assertThrows(DatabaseException.class, () -> shares.addShares(secret, keys));
+
+        assertTrue(shares.findRecipientIds(secret.id()).isEmpty());
+        assertTrue(secrets.findWrappedKey(secret.id(), requester).isEmpty());
+        assertTrue(secrets.findWrappedKey(secret.id(), other).isEmpty());
+    }
 
     @Test
     void shareInsertAndRevocationUpdateBothTables() {

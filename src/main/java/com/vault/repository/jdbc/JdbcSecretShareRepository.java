@@ -9,6 +9,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
@@ -24,6 +25,12 @@ public class JdbcSecretShareRepository implements SecretShareRepository {
     private static final String EXISTS_SHARE = "SELECT 1 FROM secret_shares WHERE secret_id = ? AND user_id = ?";
     private static final String SELECT_SHARED_IDS = "SELECT secret_id FROM secret_shares WHERE user_id = ?";
     private static final String SELECT_RECIPIENTS = "SELECT user_id FROM secret_shares WHERE secret_id = ?";
+    private static final String SELECT_UNSHARED_KEYS = """
+            SELECT u.id, u.public_key FROM users u
+            WHERE u.id <> ? AND NOT EXISTS (
+                SELECT 1 FROM secret_shares s WHERE s.secret_id = ? AND s.user_id = u.id
+            )
+            """;
 
     private final Database database;
 
@@ -37,6 +44,44 @@ public class JdbcSecretShareRepository implements SecretShareRepository {
             JdbcSupport.lockCurrentSecret(connection, secret);
             insertShareAndKey(connection, secret.id(), userId, wrappedKey);
             return null;
+        });
+    }
+
+    @Override
+    public Map<Long, String> findUnsharedPublicKeys(Secret secret) {
+        try (Connection connection = database.openConnection();
+             PreparedStatement statement = connection.prepareStatement(SELECT_UNSHARED_KEYS)) {
+            statement.setLong(1, secret.ownerId());
+            statement.setLong(2, secret.id());
+            try (ResultSet rows = statement.executeQuery()) {
+                Map<Long, String> keys = new HashMap<>();
+                while (rows.next()) {
+                    keys.put(rows.getLong("id"), rows.getString("public_key"));
+                }
+                return keys;
+            }
+        } catch (SQLException e) {
+            throw DatabaseException.failed(e);
+        }
+    }
+
+    @Override
+    public int addShares(Secret secret, Map<Long, String> wrappedKeys) {
+        return database.inTransaction(connection -> {
+            JdbcSupport.lockCurrentSecret(connection, secret);
+            // Another share may have completed while the keys were being wrapped.
+            Set<Long> existing = selectIds(connection, SELECT_RECIPIENTS, secret.id());
+            int added = 0;
+            for (var entry : wrappedKeys.entrySet()) {
+                if (!existing.contains(entry.getKey())) {
+                    insertShareAndKey(connection, secret.id(), entry.getKey(), entry.getValue());
+                    added++;
+                }
+            }
+            if (added > 0) {
+                JdbcAuditLogRepository.append(connection, secret.ownerId(), AuditAction.SECRET_SHARED_WITH_EVERYONE, secret);
+            }
+            return added;
         });
     }
 
