@@ -45,6 +45,22 @@ class DefaultSharingServiceTest {
     private final Session bob = newSession("bob");
 
     @Test
+    void bulkLimitCountsOnlyNewRecipientsAndNeverGrantsPartialAccess() {
+        var limited = new DefaultSharingService(secretRepository, new JdbcSecretShareRepository(database, 1),
+                users, asymmetricKeys, encryption, audit);
+        Session carol = newSession("carol");
+        long id = createSecret(alice, "token", "value", false);
+
+        VaultException error = assertThrows(VaultException.class, () -> limited.shareWithEveryone(alice, id));
+        assertTrue(error.getMessage().contains("limit of 1"));
+        assertTrue(shareRepository.findRecipientIds(id).isEmpty());
+
+        limited.share(alice, id, "bob");
+        assertEquals(1, limited.shareWithEveryone(alice, id));
+        assertEquals("value", secrets.reveal(carol, id));
+    }
+
+    @Test
     void everyoneIncludesOnlyCurrentAccountsAndAccessCanBeRevokedIndividually() {
         Session carol = newSession("carol");
         long secretId = createSecret(alice, "token", "value", false);

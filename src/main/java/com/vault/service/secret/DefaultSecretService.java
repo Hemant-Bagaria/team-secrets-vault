@@ -127,7 +127,7 @@ public class DefaultSecretService implements SecretService {
             accessLevel = AccessLevel.NONE;
         }
         return new SecretSummary(listing.id(), listing.name(), listing.ownerName(), accessLevel,
-                listing.expiresAt());
+                listing.isPrivate(), listing.expiresAt());
     }
 
     private void requireNameIsFree(long ownerId, String name) {

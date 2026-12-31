@@ -49,6 +49,8 @@ public class JdbcAccessRequestRepository implements AccessRequestRepository {
     @Override
     public AccessRequest create(long secretId, long requesterId, String reason) {
         long id = database.inTransaction(connection -> {
+            // Serialize with grants so a request cannot become pending after access was granted.
+            requireNoAccess(connection, secretId, requesterId);
             try (PreparedStatement statement = connection.prepareStatement(INSERT, Statement.RETURN_GENERATED_KEYS)) {
                 statement.setLong(1, secretId);
                 statement.setLong(2, requesterId);
@@ -65,6 +67,24 @@ public class JdbcAccessRequestRepository implements AccessRequestRepository {
             }
         });
         return findById(id).orElseThrow(() -> new IllegalStateException("Created access request could not be read."));
+    }
+
+    private static void requireNoAccess(Connection connection, long secretId, long requesterId) throws SQLException {
+        String sql = "SELECT owner_id FROM secrets WHERE id = ? FOR UPDATE";
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setLong(1, secretId);
+            try (ResultSet row = statement.executeQuery()) {
+                if (!row.next()) {
+                    throw new VaultException("The secret no longer exists.");
+                }
+                if (row.getLong("owner_id") == requesterId) {
+                    throw new VaultException("You already own this secret.");
+                }
+            }
+        }
+        if (JdbcSecretShareRepository.isSharedWith(connection, secretId, requesterId)) {
+            throw new VaultException("You already have access to this secret.");
+        }
     }
 
     @Override
@@ -157,6 +177,16 @@ public class JdbcAccessRequestRepository implements AccessRequestRepository {
             JdbcSecretShareRepository.insertShareAndKey(connection, secret.id(), requesterId, wrappedKey);
             return null;
         });
+    }
+
+    static void approvePendingForShare(Connection connection, long secretId, long requesterId) throws SQLException {
+        String sql = "UPDATE access_requests SET status = 'APPROVED', decided_at = CURRENT_TIMESTAMP, "
+                + "requester_notified = FALSE WHERE secret_id = ? AND requester_id = ? AND status = 'PENDING'";
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setLong(1, secretId);
+            statement.setLong(2, requesterId);
+            statement.executeUpdate();
+        }
     }
 
     private void updateDecision(Connection connection, long requestId, RequestStatus status, LocalDateTime decidedAt)

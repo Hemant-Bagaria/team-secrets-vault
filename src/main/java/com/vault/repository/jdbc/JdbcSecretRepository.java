@@ -24,7 +24,7 @@ public class JdbcSecretRepository implements SecretRepository {
     private static final String SELECT_BY_ID = "SELECT id, name, encrypted_value, owner_id, is_private, expires_at "
             + "FROM secrets WHERE id = ?";
     private static final String SELECT_VISIBLE = "SELECT s.id, s.name, s.owner_id, u.username AS owner_name, "
-            + "s.expires_at FROM secrets s JOIN users u ON u.id = s.owner_id "
+            + "s.is_private, s.expires_at FROM secrets s JOIN users u ON u.id = s.owner_id "
             + "WHERE s.is_private = FALSE OR s.owner_id = ? ORDER BY s.name";
     private static final String SELECT_OWNED = "SELECT id, name, encrypted_value, owner_id, is_private, expires_at "
             + "FROM secrets WHERE owner_id = ? ORDER BY name";
@@ -196,6 +196,6 @@ public class JdbcSecretRepository implements SecretRepository {
 
     private SecretListing toListing(ResultSet row) throws SQLException {
         return new SecretListing(row.getLong("id"), row.getString("name"), row.getLong("owner_id"),
-                row.getString("owner_name"), JdbcSupport.readOptionalDate(row, "expires_at"));
+                row.getString("owner_name"), row.getBoolean("is_private"), JdbcSupport.readOptionalDate(row, "expires_at"));
     }
 }
