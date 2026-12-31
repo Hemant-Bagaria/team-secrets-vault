@@ -38,10 +38,7 @@ public class DefaultSharingService implements SharingService {
     @Override
     public void share(Session ownerSession, long secretId, String username) {
         long ownerId = ownerSession.user().id();
-        Secret secret = requireOwnedSecret(ownerId, secretId, "share");
-        if (secret.isPrivate()) {
-            throw new VaultException("Private secrets cannot be shared.");
-        }
+        Secret secret = requireShareableSecret(ownerId, secretId);
         UserAccount recipient = requireUser(username);
         if (recipient.id() == ownerId) {
             throw new VaultException("You cannot share a secret with yourself.");
@@ -54,6 +51,30 @@ public class DefaultSharingService implements SharingService {
         String wrappedForRecipient = asymmetricKeys.wrapKey(secretKey, recipientKey);
         shares.addShare(secret, recipient.id(), wrappedForRecipient);
         audit.record(ownerId, AuditAction.SECRET_SHARED, secret);
+    }
+
+    @Override
+    public int shareWithEveryone(Session ownerSession, long secretId) {
+        Secret secret = requireShareableSecret(ownerSession.user().id(), secretId);
+        Map<Long, String> recipients = shares.findUnsharedPublicKeys(secret);
+        if (recipients.isEmpty()) {
+            return 0;
+        }
+        SecretKey secretKey = unwrapOwnerSecretKey(ownerSession, secret);
+        Map<Long, String> wrappedKeys = new HashMap<>();
+        for (var recipient : recipients.entrySet()) {
+            PublicKey publicKey = asymmetricKeys.decodePublicKey(recipient.getValue());
+            wrappedKeys.put(recipient.getKey(), asymmetricKeys.wrapKey(secretKey, publicKey));
+        }
+        return shares.addShares(secret, wrappedKeys);
+    }
+
+    private Secret requireShareableSecret(long ownerId, long secretId) {
+        Secret secret = requireOwnedSecret(ownerId, secretId, "share");
+        if (secret.isPrivate()) {
+            throw new VaultException("Private secrets cannot be shared.");
+        }
+        return secret;
     }
 
     @Override

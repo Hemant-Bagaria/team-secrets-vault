@@ -14,6 +14,8 @@ import com.vault.model.Secret;
 import com.vault.model.StoredCredentials;
 import java.time.LocalDateTime;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -30,6 +32,74 @@ class JdbcSharingRepositoriesTest {
     private final long requester = createUser("requester");
     private final Secret secret = secrets.create(owner, new EncryptedSecret("token", "old-value", false, Optional.empty()),
             "old-owner-key");
+
+    @Test
+    void bulkShareApprovesOnlyMatchingPendingRequestsAndNotifiesOnce() {
+        AccessRequest pending = requests.create(secret.id(), requester, "Need access");
+        Secret other = secrets.create(owner, new EncryptedSecret("other", "value", false, Optional.empty()), "key");
+        requests.create(other.id(), requester, "Other secret");
+
+        assertEquals(1, shares.addShares(secret, Map.of(requester, "key")));
+
+        AccessRequest approved = requests.findById(pending.id()).orElseThrow();
+        assertEquals(RequestStatus.APPROVED, approved.status());
+        assertTrue(approved.decidedAt().isPresent());
+        assertTrue(requests.hasPendingRequest(other.id(), requester));
+        assertEquals(1, requests.findPendingForOwner(owner).size());
+        assertEquals(List.of("Your access request for 'token' was approved."),
+                requests.consumeUnnotifiedDecisions(requester));
+        assertTrue(requests.consumeUnnotifiedDecisions(requester).isEmpty());
+    }
+
+    @Test
+    void bulkShareSkipsRecipientsGrantedAccessDuringKeyWrapping() {
+        long other = createUser("other");
+        shares.addShare(secret, requester, "original");
+
+        assertEquals(1, shares.addShares(secret, Map.of(requester, "replacement", other, "new")));
+
+        assertEquals(Optional.of("original"), secrets.findWrappedKey(secret.id(), requester));
+        assertEquals(Optional.of("new"), secrets.findWrappedKey(secret.id(), other));
+    }
+
+    @Test
+    void requestCannotBecomePendingAfterAConcurrentGrantHasCommitted() {
+        shares.addShare(secret, requester, "key");
+
+        assertThrows(VaultException.class, () -> requests.create(secret.id(), requester, "Late request"));
+        assertFalse(requests.hasPendingRequest(secret.id(), requester));
+    }
+
+    @Test
+    void individualShareLeavesOtherRequestersPending() {
+        long other = createUser("other");
+        requests.create(secret.id(), requester, "Need access");
+        requests.create(secret.id(), other, "Also need access");
+
+        shares.addShare(secret, requester, "key");
+
+        assertFalse(requests.hasPendingRequest(secret.id(), requester));
+        assertTrue(requests.hasPendingRequest(secret.id(), other));
+        assertEquals(List.of("Your access request for 'token' was approved."),
+                requests.consumeUnnotifiedDecisions(requester));
+    }
+
+    @Test
+    void failedBulkShareRollsBackEarlierRecipientsKeysAndApprovals() {
+        requests.create(secret.id(), requester, "Need access");
+        long other = createUser("other");
+        Map<Long, String> keys = new LinkedHashMap<>();
+        keys.put(requester, "valid-key");
+        keys.put(other, null);
+
+        assertThrows(DatabaseException.class, () -> shares.addShares(secret, keys));
+
+        assertTrue(requests.hasPendingRequest(secret.id(), requester));
+        assertTrue(requests.consumeUnnotifiedDecisions(requester).isEmpty());
+        assertTrue(shares.findRecipientIds(secret.id()).isEmpty());
+        assertTrue(secrets.findWrappedKey(secret.id(), requester).isEmpty());
+        assertTrue(secrets.findWrappedKey(secret.id(), other).isEmpty());
+    }
 
     @Test
     void shareInsertAndRevocationUpdateBothTables() {

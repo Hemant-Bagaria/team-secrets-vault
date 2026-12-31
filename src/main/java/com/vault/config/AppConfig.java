@@ -58,7 +58,9 @@ public final class AppConfig {
         PasswordHasher passwordHasher = new Pbkdf2PasswordHasher();
         AsymmetricKeyService asymmetricKeys = new RsaKeyService();
         SecretRepository secrets = new JdbcSecretRepository(database);
-        SecretShareRepository shares = new JdbcSecretShareRepository(database);
+        String limit = System.getProperty("vault.maxBulkRecipients");
+        SecretShareRepository shares = limit == null ? new JdbcSecretShareRepository(database)
+                : new JdbcSecretShareRepository(database, Integer.parseInt(limit));
         AccessRequestRepository requests = new JdbcAccessRequestRepository(database);
         OwnershipTransferRepository transfers = new JdbcOwnershipTransferRepository(database);
         AuditService audit = new DefaultAuditService(new JdbcAuditLogRepository(database));

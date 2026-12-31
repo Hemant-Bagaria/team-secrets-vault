@@ -32,3 +32,14 @@ src/main/java/com/vault
 mvn compile exec:java
 mvn test
 ```
+
+## Sharing
+
+Only owners can share non-private secrets. Sharing grants access and approves
+any pending request from the recipient in the same transaction.
+
+**Share with everyone** includes current accounts only. The default limit is
+500 new recipients per operation. Existing recipients do not count toward it.
+If the limit is exceeded, no access is granted. To change the limit, supply a
+positive integer as a JVM property, for example
+`mvn "-Dvault.maxBulkRecipients=250" compile exec:java`.

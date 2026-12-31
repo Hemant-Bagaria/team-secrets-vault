@@ -29,15 +29,19 @@ public class SecretDetailMenu {
     }
 
     private void addOwnerOptions() {
+        boolean canShare = !secret.isPrivate() && services.sharing().isAvailable();
         menu.addOption("Reveal", this::reveal)
                 .addOption("Change", this::changeValue);
-        if (services.sharing().isAvailable()) {
+        if (canShare) {
             menu.addOption("Share", this::share).addOption("Unshare", this::unshare);
         }
         if (services.transfers().isAvailable()) {
             menu.addOption("Transfer ownership", this::transferOwnership);
         }
         menu.addOption("Delete", this::delete);
+        if (canShare) {
+            menu.addOption("Share with everyone", this::shareWithEveryone);
+        }
     }
 
     private void addSharedUserOptions() {
@@ -64,6 +68,16 @@ public class SecretDetailMenu {
         String username = io.readLine("Share with (username)");
         services.sharing().share(session, secret.id(), username);
         io.info("Shared with " + username + ".");
+    }
+
+    private void shareWithEveryone() {
+        io.info("Future accounts won't get access automatically.");
+        if (!io.confirm("Allow every current account to reveal '" + secret.name() + "'?")) {
+            io.info("Cancelled.");
+            return;
+        }
+        int added = services.sharing().shareWithEveryone(session, secret.id());
+        io.info(added == 0 ? "All current accounts already have access." : "Accounts granted access: " + added);
     }
 
     private void unshare() {

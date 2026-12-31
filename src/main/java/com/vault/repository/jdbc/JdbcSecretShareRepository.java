@@ -9,6 +9,8 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
@@ -24,19 +26,77 @@ public class JdbcSecretShareRepository implements SecretShareRepository {
     private static final String EXISTS_SHARE = "SELECT 1 FROM secret_shares WHERE secret_id = ? AND user_id = ?";
     private static final String SELECT_SHARED_IDS = "SELECT secret_id FROM secret_shares WHERE user_id = ?";
     private static final String SELECT_RECIPIENTS = "SELECT user_id FROM secret_shares WHERE secret_id = ?";
+    private static final String SELECT_UNSHARED_KEYS = """
+            SELECT u.id, u.public_key FROM users u
+            WHERE u.id <> ? AND NOT EXISTS (
+                SELECT 1 FROM secret_shares s WHERE s.secret_id = ? AND s.user_id = u.id
+            ) LIMIT ?
+            """;
 
     private final Database database;
+    private final int maxBulkRecipients;
 
     public JdbcSecretShareRepository(Database database) {
+        this(database, 500);
+    }
+
+    public JdbcSecretShareRepository(Database database, int maxBulkRecipients) {
+        if (maxBulkRecipients < 1) {
+            throw new IllegalArgumentException("Bulk recipient limit must be positive.");
+        }
         this.database = database;
+        this.maxBulkRecipients = maxBulkRecipients;
     }
 
     @Override
     public void addShare(Secret secret, long userId, String wrappedKey) {
         database.inTransaction(connection -> {
             JdbcSupport.lockCurrentSecret(connection, secret);
-            insertShareAndKey(connection, secret.id(), userId, wrappedKey);
+            grantAccess(connection, secret.id(), userId, wrappedKey);
             return null;
+        });
+    }
+
+    @Override
+    public Map<Long, String> findUnsharedPublicKeys(Secret secret) {
+        try (Connection connection = database.openConnection();
+             PreparedStatement statement = connection.prepareStatement(SELECT_UNSHARED_KEYS)) {
+            statement.setLong(1, secret.ownerId());
+            statement.setLong(2, secret.id());
+            statement.setLong(3, (long) maxBulkRecipients + 1);
+            try (ResultSet rows = statement.executeQuery()) {
+                Map<Long, String> keys = new HashMap<>();
+                while (rows.next()) {
+                    if (keys.size() == maxBulkRecipients) {
+                        throw new VaultException("Share with everyone exceeds the limit of " + maxBulkRecipients
+                                + " new recipients. No access was granted.");
+                    }
+                    keys.put(rows.getLong("id"), rows.getString("public_key"));
+                }
+                return keys;
+            }
+        } catch (SQLException e) {
+            throw DatabaseException.failed(e);
+        }
+    }
+
+    @Override
+    public int addShares(Secret secret, Map<Long, String> wrappedKeys) {
+        return database.inTransaction(connection -> {
+            JdbcSupport.lockCurrentSecret(connection, secret);
+            // Another share may have completed while the keys were being wrapped.
+            Set<Long> existing = existingRecipients(connection, secret.id(), wrappedKeys.keySet());
+            int added = 0;
+            for (var entry : wrappedKeys.entrySet()) {
+                if (!existing.contains(entry.getKey())) {
+                    grantAccess(connection, secret.id(), entry.getKey(), entry.getValue());
+                    added++;
+                }
+            }
+            if (added > 0) {
+                JdbcAuditLogRepository.append(connection, secret.ownerId(), AuditAction.SECRET_SHARED_WITH_EVERYONE, secret);
+            }
+            return added;
         });
     }
 
@@ -84,15 +144,20 @@ public class JdbcSecretShareRepository implements SecretShareRepository {
 
     @Override
     public boolean isSharedWith(long secretId, long userId) {
-        try (Connection connection = database.openConnection();
-             PreparedStatement statement = connection.prepareStatement(EXISTS_SHARE)) {
+        try (Connection connection = database.openConnection()) {
+            return isSharedWith(connection, secretId, userId);
+        } catch (SQLException e) {
+            throw DatabaseException.failed(e);
+        }
+    }
+
+    static boolean isSharedWith(Connection connection, long secretId, long userId) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(EXISTS_SHARE)) {
             statement.setLong(1, secretId);
             statement.setLong(2, userId);
             try (ResultSet row = statement.executeQuery()) {
                 return row.next();
             }
-        } catch (SQLException e) {
-            throw DatabaseException.failed(e);
         }
     }
 
@@ -105,17 +170,44 @@ public class JdbcSecretShareRepository implements SecretShareRepository {
         }
     }
 
+    private static Set<Long> existingRecipients(Connection connection, long secretId, Set<Long> candidates)
+            throws SQLException {
+        if (candidates.isEmpty()) {
+            return Set.of();
+        }
+        String params = String.join(",", Collections.nCopies(candidates.size(), "?"));
+        String query = SELECT_RECIPIENTS + " AND user_id IN (" + params + ")";
+        try (PreparedStatement statement = connection.prepareStatement(query)) {
+            statement.setLong(1, secretId);
+            int index = 2;
+            for (long userId : candidates) {
+                statement.setLong(index++, userId);
+            }
+            return readIds(statement);
+        }
+    }
+
     private static Set<Long> selectIds(Connection connection, String query, long id) throws SQLException {
         try (PreparedStatement statement = connection.prepareStatement(query)) {
             statement.setLong(1, id);
-            try (ResultSet rows = statement.executeQuery()) {
-                Set<Long> secretIds = new HashSet<>();
-                while (rows.next()) {
-                    secretIds.add(rows.getLong(1));
-                }
-                return secretIds;
-            }
+            return readIds(statement);
         }
+    }
+
+    private static Set<Long> readIds(PreparedStatement statement) throws SQLException {
+        try (ResultSet rows = statement.executeQuery()) {
+            Set<Long> ids = new HashSet<>();
+            while (rows.next()) {
+                ids.add(rows.getLong(1));
+            }
+            return ids;
+        }
+    }
+
+    private static void grantAccess(Connection connection, long secretId, long userId, String wrappedKey)
+            throws SQLException {
+        insertShareAndKey(connection, secretId, userId, wrappedKey);
+        JdbcAccessRequestRepository.approvePendingForShare(connection, secretId, userId);
     }
 
     static void insertShareAndKey(Connection connection, long secretId, long userId, String wrappedKey)

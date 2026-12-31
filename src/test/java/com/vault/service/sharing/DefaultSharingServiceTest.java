@@ -45,6 +45,68 @@ class DefaultSharingServiceTest {
     private final Session bob = newSession("bob");
 
     @Test
+    void bulkLimitCountsOnlyNewRecipientsAndNeverGrantsPartialAccess() {
+        var limited = new DefaultSharingService(secretRepository, new JdbcSecretShareRepository(database, 1),
+                users, asymmetricKeys, encryption, audit);
+        Session carol = newSession("carol");
+        long id = createSecret(alice, "token", "value", false);
+
+        VaultException error = assertThrows(VaultException.class, () -> limited.shareWithEveryone(alice, id));
+        assertTrue(error.getMessage().contains("limit of 1"));
+        assertTrue(shareRepository.findRecipientIds(id).isEmpty());
+
+        limited.share(alice, id, "bob");
+        assertEquals(1, limited.shareWithEveryone(alice, id));
+        assertEquals("value", secrets.reveal(carol, id));
+    }
+
+    @Test
+    void everyoneIncludesOnlyCurrentAccountsAndAccessCanBeRevokedIndividually() {
+        Session carol = newSession("carol");
+        long secretId = createSecret(alice, "token", "value", false);
+
+        assertEquals(2, sharing.shareWithEveryone(alice, secretId));
+        Session dave = newSession("dave");
+        assertFalse(shareRepository.isSharedWith(secretId, alice.user().id()));
+        assertEquals("value", secrets.reveal(bob, secretId));
+        assertEquals("value", secrets.reveal(carol, secretId));
+        assertThrows(VaultException.class, () -> secrets.reveal(dave, secretId));
+
+        sharing.unshare(alice, secretId, "bob");
+        assertThrows(VaultException.class, () -> secrets.reveal(bob, secretId));
+        assertEquals("value", secrets.reveal(carol, secretId));
+        assertEquals("value", secrets.reveal(alice, secretId));
+    }
+
+    @Test
+    void sharingWithEveryonePreservesExistingKeysAndAuditsOnlyNewGrants() {
+        long secretId = createSecret(alice, "token", "value", false);
+        sharing.share(alice, secretId, "bob");
+        var originalKey = secretRepository.findWrappedKey(secretId, bob.user().id());
+        Session carol = newSession("carol");
+
+        assertEquals(1, sharing.shareWithEveryone(alice, secretId));
+        assertEquals(0, sharing.shareWithEveryone(alice, secretId));
+        assertEquals(originalKey, secretRepository.findWrappedKey(secretId, bob.user().id()));
+        assertEquals(List.of("SECRET_SHARED_WITH_EVERYONE", "SECRET_SHARED", "SECRET_ADDED"),
+                audit.historyFor(alice.user().id()).stream().map(AuditEntry::action).toList());
+        assertEquals("value", secrets.reveal(carol, secretId));
+    }
+
+    @Test
+    void onlyOwnersCanShareNonPrivateSecretsWithEveryone() {
+        long privateId = createSecret(alice, "private", "value", true);
+        long secretId = createSecret(alice, "token", "value", false);
+        sharing.share(alice, secretId, "bob");
+        Session carol = newSession("carol");
+
+        assertThrows(VaultException.class, () -> sharing.shareWithEveryone(alice, privateId));
+        assertThrows(VaultException.class, () -> sharing.shareWithEveryone(bob, secretId));
+        assertTrue(shareRepository.findRecipientIds(privateId).isEmpty());
+        assertFalse(shareRepository.isSharedWith(secretId, carol.user().id()));
+    }
+
+    @Test
     void sharedUserCanSeeAndRevealTheSecret() {
         long secretId = createSecret(alice, "api-key", "s3cr3t", false);
 
